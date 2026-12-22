@@ -11,6 +11,8 @@
 //!   gfx      — Direct2D/DirectWrite helpers drawing into layered-window bitmaps
 //!   theme    — light/dark + accent colour from the system
 //!   settings — tiny key=value config + "start with Windows"
+//!   shortcut — the Start menu entry, which also makes the app searchable
+//!   installed — the Installed apps entry and uninstalling
 //!   menu     — native (dark-mode aware) context menu
 #![windows_subsystem = "windows"]
 
@@ -22,10 +24,12 @@ mod flyout;
 mod fmt;
 mod gfx;
 mod history;
+mod installed;
 mod menu;
 mod meter;
 mod net;
 mod settings;
+mod shortcut;
 mod theme;
 
 fn main() {

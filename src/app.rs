@@ -31,10 +31,12 @@ use crate::clock;
 use crate::flyout::{self, FlyAction, FlyData, Flyout, Row, SelStats, N_RANGES};
 use crate::gfx::Gfx;
 use crate::history::{History, Totals, View};
+use crate::installed;
 use crate::menu::{self, Cmd};
 use crate::meter::{self, Meter};
 use crate::net::Sampler;
 use crate::settings::{self, Settings};
+use crate::shortcut;
 use crate::theme::{self, Theme};
 
 const CTRL_CLASS: PCWSTR = w!("NetMeter.Controller");
@@ -207,8 +209,26 @@ unsafe fn register(hinst: HINSTANCE, name: PCWSTR, proc: WNDPROC) {
     RegisterClassExW(&wc);
 }
 
+/// Asks a running instance to save and exit, and waits for it. False if it doesn't.
+fn close_running() -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(CTRL_CLASS, None) else { return true };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return false };
+        let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
+        let done = WaitForSingleObject(process, 5000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        done
+    }
+}
+
 pub fn run() {
     unsafe {
+        if std::env::args().any(|a| a == "--uninstall") {
+            installed::uninstall(std::env::args().any(|a| a == "--quiet"), close_running);
+            return;
+        }
         let exit_only = std::env::args().any(|a| a == "--exit");
         let _mutex = CreateMutexW(None, true, w!("Local\\NetMeter.SingleInstance"));
         let already = GetLastError() == ERROR_ALREADY_EXISTS;
@@ -248,13 +268,22 @@ pub fn run() {
                 return;
             }
         };
-        let cfg = Settings::load();
+        let mut cfg = Settings::load();
         let th = theme::load();
         let Ok(fly) = Flyout::new(hinst, cfg.range, cfg.fps, cfg.blur && th.transparency, th.dark) else {
             log("failed to create flyout");
             return;
         };
         settings::refresh_autostart_path();
+        installed::refresh();
+        match shortcut::refresh(!cfg.start_menu) {
+            Ok(()) if !cfg.start_menu => {
+                cfg.start_menu = true;
+                cfg.save();
+            }
+            Ok(()) => {}
+            Err(e) => log(&format!("Start menu shortcut failed: {e}")),
+        }
 
         let hist_path = settings::data_dir().join("history.bin");
         let (now_min, _) = now_minute();

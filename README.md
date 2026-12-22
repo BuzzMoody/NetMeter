@@ -35,6 +35,14 @@ Get `NetMeter.exe` from the latest release (**Releases**, on the right of the re
 page), put it in a folder you'll keep and run it. There is nothing to install. It needs
 64-bit Windows 11.
 
+The first run adds NetMeter to the Start menu, so you can also find it by searching.
+Starting it while it's running opens the panel. If you move the exe, run it once from
+its new place to update the shortcut. If you delete the shortcut, it stays deleted.
+
+To remove NetMeter, open **Settings › Apps › Installed apps** and choose **Uninstall**. It
+deletes the exe, the shortcut and the startup entry, and asks whether to keep your usage
+history and settings.
+
 The program isn't code-signed, so Windows may warn you the first time:
 choose **More info › Run anyway**.
 
@@ -56,7 +64,8 @@ re-attaches automatically (`TaskbarCreated`).
 
 `settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
 `offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
-`fps=30|60|120|display` (chart frame rate).
+`fps=30|60|120|display` (chart frame rate),
+`startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
 
 ## Build
 
@@ -101,3 +110,5 @@ has a release, a draft or a tag is refused.
 | `theme.rs` | light/dark + accent palette |
 | `menu.rs` | native dark-aware context menu |
 | `settings.rs` | config file + autostart |
+| `shortcut.rs` | the Start menu shortcut |
+| `installed.rs` | the Installed apps entry, uninstalling |
