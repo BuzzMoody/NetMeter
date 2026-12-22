@@ -411,11 +411,12 @@ fn message_loop() {
 /// and drawing meanwhile.
 fn run_menu(m: MenuReq) {
     const TIMER: usize = 1;
-    let Some((cfg, th, refresh)) = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display))) else { return };
+    let state = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display, menu::github_icon(&app.g, &app.th, m.owner))));
+    let Some((cfg, th, refresh, icon)) = state else { return };
     let hz = (1.0 / refresh.as_secs_f64()).round() as u32;
     let cmd = unsafe {
         SetTimer(m.owner, TIMER, 15, Some(menu_tick));
-        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz);
+        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz, icon);
         let _ = KillTimer(m.owner, TIMER);
         cmd
     };
@@ -705,6 +706,9 @@ impl App {
             Cmd::Autostart => settings::set_autostart(!settings::autostart_enabled()),
             Cmd::NetSettings => unsafe {
                 ShellExecuteW(None, w!("open"), w!("ms-settings:network-status"), None, None, SW_SHOWNORMAL);
+            },
+            Cmd::Repo => unsafe {
+                ShellExecuteW(None, w!("open"), &HSTRING::from(installed::REPO), None, None, SW_SHOWNORMAL);
             },
             Cmd::Exit => self.quit = true,
         }
