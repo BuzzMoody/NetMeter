@@ -28,6 +28,8 @@ pub struct Settings {
     /// How often the flyout's chart is drawn while it moves, in frames per second;
     /// 0 = as often as the display refreshes.
     pub fps: u32,
+    /// The Start menu shortcut has been added once. If it's gone since, the user removed it.
+    pub start_menu: bool,
 }
 
 /// The choices for `Settings::fps`, besides 0.
@@ -35,7 +37,7 @@ pub const FPS: [u32; 3] = [30, 60, 120];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { units: Units::Bytes, iface: None, range: 0, offset: 0.0, blur: true, fps: 60 }
+        Self { units: Units::Bytes, iface: None, range: 0, offset: 0.0, blur: true, fps: 60, start_menu: false }
     }
 }
 
@@ -62,6 +64,7 @@ impl Settings {
                 ("blur", v) => s.blur = v != "off",
                 ("fps", "display") => s.fps = 0,
                 ("fps", v) => s.fps = v.parse().ok().filter(|f| FPS.contains(f)).unwrap_or(s.fps),
+                ("startmenu", v) => s.start_menu = v == "added",
                 _ => {}
             }
         }
@@ -70,13 +73,14 @@ impl Settings {
 
     pub fn save(&self) {
         let text = format!(
-            "units={}\ninterface={}\nrange={}\noffset={}\nblur={}\nfps={}\n",
+            "units={}\ninterface={}\nrange={}\noffset={}\nblur={}\nfps={}\n{}",
             if self.units == Units::Bits { "bits" } else { "bytes" },
             self.iface.map(|l| l.to_string()).unwrap_or_else(|| "auto".into()),
             self.range,
             self.offset,
             if self.blur { "on" } else { "off" },
-            if self.fps == 0 { "display".into() } else { self.fps.to_string() }
+            if self.fps == 0 { "display".into() } else { self.fps.to_string() },
+            if self.start_menu { "startmenu=added\n" } else { "" }
         );
         let _ = fs::write(data_dir().join("settings.ini"), text);
     }
@@ -109,22 +113,28 @@ pub fn set_autostart(on: bool) {
 }
 
 fn register(on: bool) {
-    unsafe {
-        if on {
-            let Ok(exe) = std::env::current_exe() else { return };
-            let cmd = format!("\"{}\"", exe.display());
-            let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN_KEY,
-                RUN_VALUE,
-                REG_SZ.0,
-                Some(wide.as_ptr() as *const _),
-                (wide.len() * 2) as u32,
-            );
-        } else {
+    if on {
+        let Ok(exe) = std::env::current_exe() else { return };
+        set_string(RUN_KEY, RUN_VALUE, &format!("\"{}\"", exe.display()));
+    } else {
+        unsafe {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
         }
+    }
+}
+
+/// Removes the startup entry and what Windows recorded about it.
+pub fn forget_autostart() {
+    register(false);
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_KEY, RUN_VALUE);
+    }
+}
+
+pub fn set_string(key: PCWSTR, name: PCWSTR, value: &str) {
+    let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(wide.as_ptr() as *const _), (wide.len() * 2) as u32);
     }
 }
 
