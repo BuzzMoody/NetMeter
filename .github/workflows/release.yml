@@ -1,11 +1,20 @@
-# Builds NetMeter.exe and publishes it as a GitHub release.
+# Raises the version, builds NetMeter.exe and publishes it as a GitHub release.
 # Start it by hand: Actions > Release > Run workflow.
-# The version comes from Cargo.toml, so raise it there before the next release.
+# Nothing is saved to the repository until the tests and the build have passed.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: Which part of the version to raise
+        type: choice
+        default: Patch
+        options:
+          - Patch
+          - Minor
+          - Major
+          - Keep current
       draft:
         description: Create a draft (hidden until you publish it)
         type: boolean
@@ -20,9 +29,6 @@ jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     defaults:
       run:
         shell: pwsh
@@ -31,17 +37,39 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read the version
+      - name: Raise the version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          RAISE: ${{ inputs.version }}
         run: |
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
-          $tag = "v$version"
-          $existing = gh release list --limit 1000 --json tagName --jq '.[].tagName'
-          if ($LASTEXITCODE) { throw 'Could not list the existing releases.' }
-          if ($existing -contains $tag) {
-            throw "Release $tag already exists. Raise the version in Cargo.toml first."
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_REF -ne "refs/heads/$env:MAIN") { throw "Run this from the $env:MAIN branch." }
+
+          $old = [version](cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $new = switch ($env:RAISE) {
+            'Patch' { "$($old.Major).$($old.Minor).$($old.Build + 1)" }
+            'Minor' { "$($old.Major).$($old.Minor + 1).0" }
+            'Major' { "$($old.Major + 1).0.0" }
+            'Keep current' { "$old" }
+            default { throw "Unknown choice: $env:RAISE" }
           }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+          # Drafts have no tag yet, and a deleted release can leave its tag behind: check both.
+          $taken = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName --jq '.[].tagName') +
+                   @(gh api "repos/$env:GITHUB_REPOSITORY/tags" --paginate --jq '.[].name')
+          if ($taken -contains "v$new") { throw "v$new already has a release, a draft or a tag." }
+
+          if ($new -ne "$old") {
+            # Only the first match: the package's own version, not a dependency's.
+            $file = Join-Path $PWD 'Cargo.toml'
+            $text = [regex]::new('(?m)^version = "[^"]*"').Replace([IO.File]::ReadAllText($file), "version = `"$new`"", 1)
+            [IO.File]::WriteAllText($file, $text)
+            cargo update --workspace
+          }
+          "tag=v$new" >> $env:GITHUB_OUTPUT
+          "$old -> $new"
 
       - name: Install Rust
         run: |
@@ -56,9 +84,18 @@ jobs:
           cargo build --release --locked
           Copy-Item target/release/netmeter.exe NetMeter.exe
 
-      - name: Create the release
+      - name: Save the version and create the release
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           DRAFT: ${{ inputs.draft }}
         run: |
-          gh release create $env:TAG NetMeter.exe --target $env:GITHUB_SHA --title "NetMeter $env:TAG" --generate-notes --draft=$env:DRAFT
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (git status --porcelain -- Cargo.toml Cargo.lock) {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Release $env:TAG" -- Cargo.toml Cargo.lock
+            # Refused if the branch has moved on since this run started.
+            git push "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" "HEAD:$env:GITHUB_REF"
+          }
+          gh release create $env:TAG NetMeter.exe --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "NetMeter $env:TAG" --generate-notes --draft=$env:DRAFT

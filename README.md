@@ -73,12 +73,18 @@ second time opens the flyout of the running instance.
 
 ## Release
 
-1. Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and push.
-2. On GitHub, open **Actions › Release › Run workflow**.
+1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
+   **Patch** (1.0.0 → 1.0.1), **Minor** (→ 1.1.0) or **Major** (→ 2.0.0).
+   **Keep current** releases the version as it stands.
+2. Afterwards run `git pull`: the new version number was committed on GitHub.
 
-The workflow runs the tests, builds `NetMeter.exe` and publishes it as release `v<version>`.
-Tick **Create a draft** to check it before anyone else can see it. A version that already
-has a release is refused.
+The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds
+`NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
+If a test or the build fails, nothing is committed.
+
+Tick **Create a draft** to check it before anyone else can see it. A draft raises the version
+too; after deleting one, pick **Keep current** to use its number again. A version that already
+has a release, a draft or a tag is refused.
 
 ## Source map
 
