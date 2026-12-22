@@ -1,4 +1,4 @@
-# Raises the version, builds NetMeter.exe and publishes it as a GitHub release.
+# Raises the version, builds and signs NetMeter.exe and publishes it as a GitHub release.
 # Start it by hand: Actions > Release > Run workflow.
 # Nothing is saved to the repository until the tests and the build have passed.
 name: Release
@@ -36,6 +36,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # NetMeter only installs updates signed with this key, so find out now if it's missing
+      # or doesn't match the public half in the source.
+      - name: Check the signing key
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          if (-not $env:UPDATE_KEY) { throw "The UPDATE_KEY secret is missing." }
+          $key = [Security.Cryptography.ECDsa]::Create()
+          $key.ImportFromPem($env:UPDATE_KEY)
+          $q = $key.ExportParameters($false).Q
+          $public = [Convert]::ToHexString($q.X + $q.Y)
+          if ($public -ne (Get-Content src/update-key.txt -Raw).Trim()) { throw "UPDATE_KEY doesn't match src/update-key.txt." }
 
       - name: Raise the version
         id: version
@@ -84,6 +97,19 @@ jobs:
           cargo build --release --locked
           Copy-Item target/release/netmeter.exe NetMeter.exe
 
+      # update.txt holds the version and a signature over "NetMeter <version>\n" and the exe.
+      - name: Sign
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $key = [Security.Cryptography.ECDsa]::Create()
+          $key.ImportFromPem($env:UPDATE_KEY)
+          [byte[]]$signed = [Text.Encoding]::ASCII.GetBytes("NetMeter $version`n") + [IO.File]::ReadAllBytes("$PWD/NetMeter.exe")
+          $signature = $key.SignData($signed, [Security.Cryptography.HashAlgorithmName]::SHA256)
+          [IO.File]::WriteAllText("$PWD/update.txt", "$version`n$([Convert]::ToHexString($signature))`n")
+
       - name: Save the version and create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,4 +124,4 @@ jobs:
             # Refused if the branch has moved on since this run started.
             git push "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" "HEAD:$env:GITHUB_REF"
           }
-          gh release create $env:TAG NetMeter.exe --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "NetMeter $env:TAG" --generate-notes --draft=$env:DRAFT
+          gh release create $env:TAG NetMeter.exe update.txt --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "NetMeter $env:TAG" --generate-notes --draft=$env:DRAFT

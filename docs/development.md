@@ -2,7 +2,7 @@
 
 [Back to the readme](../README.md)
 
-NetMeter is pure Rust with Win32, Direct2D and DirectWrite: a ~650 KB exe and ~15 MB of
+NetMeter is pure Rust with Win32, Direct2D and DirectWrite: a ~690 KB exe and ~15 MB of
 private memory.
 
 ## Behaviour in detail
@@ -33,13 +33,39 @@ It uses about 1 % of one core in the taskbar and 2–3 % while the panel is open
   behind the panel as it opens and adds a matching tint (none over light content).
 - **Right-click** (or `⋯` in the flyout): the version (click it to open the GitHub page), network
   adapter, units (bytes/bits), chart frame rate, blurred background on/off, start with
-  Windows, network settings, exit.
+  Windows, updates, network settings, exit.
+
+## Installing itself
+
+There is no separate installer. Opened from anywhere else, `NetMeter.exe` copies itself to
+`%LOCALAPPDATA%\Programs\NetMeter`, starts that copy and opens its panel. That needs no
+administrator rights, which is also what lets updates happen without a prompt. An older
+installed version is replaced; a newer one is kept and just opened. `NetMeter.exe --no-install`
+runs it from where it is, and so do debug builds.
+
+## Updates
+
+Two minutes after starting, then once a day, the installed app runs a second copy of itself
+(`--update`) that ends after a few seconds, so nothing for networking stays in memory:
+
+1. It reads `update.txt` from the latest release: the version and a signature.
+2. If the version is newer, it downloads that release's `NetMeter.exe` and checks the
+   signature (ECDSA P-256) against the public key in `src/update-key.txt`. The signature
+   covers the version too, so an old release can't pose as a new one.
+3. It renames the running exe to `NetMeter.old` and puts the new one in its place.
+
+The app restarts into the new version once the panel is closed and there has been no mouse or
+keyboard input for five minutes. Otherwise it's used the next time NetMeter starts. This
+session's totals carry over. If the new version ends with an error in its first ten seconds,
+the old one is put back and that version isn't installed automatically again.
+
+**Updates** in the menu checks right away or turns this off. Copies run with `--no-install`
+don't update.
 
 ## Start menu shortcut
 
 The first run adds NetMeter to the Start menu, so you can also find it by searching.
-Starting it while it's running opens the panel. If you move the exe, run it once from
-its new place to update the shortcut. If you delete the shortcut, it stays deleted.
+Starting it while it's running opens the panel. If you delete the shortcut, it stays deleted.
 
 ## How it sits in the taskbar
 
@@ -59,7 +85,8 @@ re-attaches automatically (`TaskbarCreated`).
 
 `settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
 `offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
-`fps=30|60|120|display` (chart frame rate),
+`fps=30|60|120|display` (chart frame rate), `updates=on|off`,
+`skip=<version>` (an update that didn't start here),
 `startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
 
 ## Build
@@ -82,13 +109,20 @@ second time opens the flyout of the running instance.
    **Keep current** releases the version as it stands.
 2. Afterwards run `git pull`: the new version number was committed on GitHub.
 
-The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds
-`NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
+The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds and
+signs `NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
 If a test or the build fails, nothing is committed.
 
 Tick **Create a draft** to check it before anyone else can see it. A draft raises the version
 too; after deleting one, pick **Keep current** to use its number again. A version that already
 has a release, a draft or a tag is refused.
+
+Publishing a release sends it to everyone within about a day. Every release needs both
+`NetMeter.exe` and `update.txt`; the workflow adds them.
+
+**The signing key** is the repository secret `UPDATE_KEY`: a P-256 private key in PEM form.
+Keep a copy somewhere safe, because GitHub never shows a secret again. If it's lost, installed
+copies can't be updated any more and everyone has to download the next version by hand.
 
 ## Source map
 
@@ -108,5 +142,6 @@ Everything is in `src`.
 | `menu.rs` | native dark-aware context menu |
 | `settings.rs` | config file + autostart |
 | `shortcut.rs` | the Start menu shortcut |
-| `dialog.rs` | the uninstall question, in the panel's colours |
-| `installed.rs` | the Installed apps entry, uninstalling |
+| `dialog.rs` | questions and messages, in the panel's colours |
+| `installed.rs` | installing itself, the Installed apps entry, uninstalling |
+| `update.rs` | finding, checking and installing new versions |

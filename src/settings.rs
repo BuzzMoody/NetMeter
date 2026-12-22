@@ -30,6 +30,10 @@ pub struct Settings {
     pub fps: u32,
     /// The Start menu shortcut has been added once. If it's gone since, the user removed it.
     pub start_menu: bool,
+    /// Install new versions without asking.
+    pub auto_update: bool,
+    /// A version that didn't start here, so it isn't installed again. Empty if none.
+    pub skip: String,
 }
 
 /// The choices for `Settings::fps`, besides 0.
@@ -37,7 +41,7 @@ pub const FPS: [u32; 3] = [30, 60, 120];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { units: Units::Bytes, iface: None, range: 0, offset: 0.0, blur: true, fps: 60, start_menu: false }
+        Self { units: Units::Bytes, iface: None, range: 0, offset: 0.0, blur: true, fps: 60, start_menu: false, auto_update: true, skip: String::new() }
     }
 }
 
@@ -65,6 +69,8 @@ impl Settings {
                 ("fps", "display") => s.fps = 0,
                 ("fps", v) => s.fps = v.parse().ok().filter(|f| FPS.contains(f)).unwrap_or(s.fps),
                 ("startmenu", v) => s.start_menu = v == "added",
+                ("updates", v) => s.auto_update = v != "off",
+                ("skip", v) => s.skip = v.into(),
                 _ => {}
             }
         }
@@ -73,14 +79,16 @@ impl Settings {
 
     pub fn save(&self) {
         let text = format!(
-            "units={}\ninterface={}\nrange={}\noffset={}\nblur={}\nfps={}\n{}",
+            "units={}\ninterface={}\nrange={}\noffset={}\nblur={}\nfps={}\nupdates={}\n{}{}",
             if self.units == Units::Bits { "bits" } else { "bytes" },
             self.iface.map(|l| l.to_string()).unwrap_or_else(|| "auto".into()),
             self.range,
             self.offset,
             if self.blur { "on" } else { "off" },
             if self.fps == 0 { "display".into() } else { self.fps.to_string() },
-            if self.start_menu { "startmenu=added\n" } else { "" }
+            if self.auto_update { "on" } else { "off" },
+            if self.start_menu { "startmenu=added\n" } else { "" },
+            if self.skip.is_empty() { String::new() } else { format!("skip={}\n", self.skip) }
         );
         let _ = fs::write(data_dir().join("settings.ini"), text);
     }

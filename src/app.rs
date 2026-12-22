@@ -38,6 +38,7 @@ use crate::net::Sampler;
 use crate::settings::{self, Settings};
 use crate::shortcut;
 use crate::theme::{self, Theme};
+use crate::update::{self, Updater};
 
 const CTRL_CLASS: PCWSTR = w!("NetMeter.Controller");
 const WM_APP_OPEN: u32 = WM_APP + 1;
@@ -85,6 +86,12 @@ pub fn log(msg: &str) {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let _ = writeln!(f, "[{t}] {msg}");
     }
+}
+
+/// Ends NetMeter with an error, which also tells `update::restart` that it doesn't work.
+fn fail(msg: &str) -> ! {
+    log(msg);
+    std::process::exit(1)
 }
 
 fn now_minute() -> (u32, u32) {
@@ -146,6 +153,10 @@ struct App {
     hook: HWINEVENTHOOK,
     hook_pid: u32,
     layout_dirty: bool,
+    /// `None` when this exe isn't the installed one.
+    updater: Option<Updater>,
+    /// The version to start once this one has quit.
+    restart: Option<String>,
     quit: bool,
 }
 
@@ -209,6 +220,18 @@ unsafe fn register(hinst: HINSTANCE, name: PCWSTR, proc: WNDPROC) {
     RegisterClassExW(&wc);
 }
 
+/// Opens the panel of the running instance.
+fn open_running() {
+    unsafe {
+        if let Ok(h) = FindWindowW(CTRL_CLASS, None) {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            let _ = AllowSetForegroundWindow(pid);
+            let _ = PostMessageW(h, WM_APP_OPEN, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 /// Asks a running instance to save and exit, and waits for it. False if it doesn't.
 fn close_running() -> bool {
     unsafe {
@@ -229,20 +252,30 @@ pub fn run() {
             installed::uninstall(std::env::args().any(|a| a == "--quiet"), close_running);
             return;
         }
+        if std::env::args().any(|a| a == "--update") {
+            update::run(std::env::args().any(|a| a == "--ask"));
+            return;
+        }
         let exit_only = std::env::args().any(|a| a == "--exit");
-        let _mutex = CreateMutexW(None, true, w!("Local\\NetMeter.SingleInstance"));
+        if !exit_only && installed::install(close_running) {
+            // The installed copy takes over. Show the panel, so it's clear where to look.
+            for _ in 0..100 {
+                if FindWindowW(CTRL_CLASS, None).is_ok() {
+                    break;
+                }
+                Sleep(100);
+            }
+            open_running();
+            return;
+        }
+        let mutex = CreateMutexW(None, true, w!("Local\\NetMeter.SingleInstance"));
         let already = GetLastError() == ERROR_ALREADY_EXISTS;
         if already || exit_only {
             // Second launch: open the existing instance's flyout (or ask it to exit).
-            if let Ok(h) = FindWindowW(CTRL_CLASS, None) {
-                if exit_only {
-                    let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
-                } else {
-                    let mut pid = 0u32;
-                    GetWindowThreadProcessId(h, Some(&mut pid));
-                    let _ = AllowSetForegroundWindow(pid);
-                    let _ = PostMessageW(h, WM_APP_OPEN, WPARAM(0), LPARAM(0));
-                }
+            if !exit_only {
+                open_running();
+            } else if let Ok(h) = FindWindowW(CTRL_CLASS, None) {
+                let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
             }
             return;
         }
@@ -257,22 +290,17 @@ pub fn run() {
         // Hidden top-level window: receives broadcasts (theme changes, TaskbarCreated,
         // end-session) that child and message-only windows never see.
         let Ok(ctrl) = CreateWindowExW(WS_EX_TOOLWINDOW, CTRL_CLASS, w!("NetMeter"), WS_POPUP, 0, 0, 0, 0, None, None, hinst, None) else {
-            log("failed to create controller window");
-            return;
+            fail("failed to create controller window");
         };
 
         let g = match Gfx::new() {
             Ok(g) => g,
-            Err(e) => {
-                log(&format!("graphics init failed: {e}"));
-                return;
-            }
+            Err(e) => fail(&format!("graphics init failed: {e}")),
         };
         let mut cfg = Settings::load();
         let th = theme::load();
         let Ok(fly) = Flyout::new(hinst, cfg.range, cfg.fps, cfg.blur && th.transparency, th.dark) else {
-            log("failed to create flyout");
-            return;
+            fail("failed to create flyout");
         };
         settings::refresh_autostart_path();
         installed::refresh();
@@ -316,8 +344,11 @@ pub fn run() {
             hook: HWINEVENTHOOK::default(),
             hook_pid: 0,
             layout_dirty: false,
+            updater: installed::at_home().then(Updater::new),
+            restart: None,
             quit: false,
         };
+        app.hist.session = update::session();
         if app.hist.unread {
             log("history.bin exists but can't be read yet; will keep trying");
         }
@@ -327,14 +358,21 @@ pub fn run() {
 
         message_loop();
 
-        APP.with(|a| {
-            if let Some(mut app) = a.borrow_mut().take() {
-                app.save();
-                if !app.hook.is_invalid() {
-                    let _ = UnhookWinEvent(app.hook);
-                }
+        let Some(mut app) = APP.with(|a| a.borrow_mut().take()) else { return };
+        app.save();
+        if !app.hook.is_invalid() {
+            let _ = UnhookWinEvent(app.hook);
+        }
+        if let Some(version) = app.restart.take() {
+            // Out of the way first: the new one needs the taskbar and the instance mutex.
+            let session = app.hist.session;
+            drop(app);
+            let _ = DestroyWindow(ctrl);
+            if let Ok(mutex) = mutex {
+                let _ = CloseHandle(mutex);
             }
-        });
+            update::restart(&version, session);
+        }
     }
 }
 
@@ -411,12 +449,12 @@ fn message_loop() {
 /// and drawing meanwhile.
 fn run_menu(m: MenuReq) {
     const TIMER: usize = 1;
-    let state = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display, menu::github_icon(&app.g, &app.th, m.owner))));
-    let Some((cfg, th, refresh, icon)) = state else { return };
+    let state = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display, menu::github_icon(&app.g, &app.th, m.owner), app.updater.as_ref().map(|u| u.ready.clone()))));
+    let Some((cfg, th, refresh, icon, update)) = state else { return };
     let hz = (1.0 / refresh.as_secs_f64()).round() as u32;
     let cmd = unsafe {
         SetTimer(m.owner, TIMER, 15, Some(menu_tick));
-        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz, icon);
+        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz, icon, update.as_ref().map(|v| v.as_deref()));
         let _ = KillTimer(m.owner, TIMER);
         cmd
     };
@@ -499,6 +537,16 @@ impl App {
         if self.hist.dirty && self.last_save.elapsed() >= SAVE_EVERY {
             self.save();
         }
+        let busy = self.fly.visible();
+        if self.updater.as_mut().is_some_and(|u| u.poll(self.cfg.auto_update, busy)) {
+            self.restart();
+        }
+    }
+
+    /// Quits, to come back as the version that is ready.
+    fn restart(&mut self) {
+        self.restart = self.updater.as_ref().and_then(|u| u.ready.clone());
+        self.quit = self.restart.is_some();
     }
 
     fn refresh_stats(&mut self) {
@@ -704,6 +752,14 @@ impl App {
                 self.fly.set_chart_fps(f);
             }
             Cmd::Autostart => settings::set_autostart(!settings::autostart_enabled()),
+            Cmd::AutoUpdate => {
+                self.cfg.auto_update = !self.cfg.auto_update;
+                self.cfg.save();
+            }
+            Cmd::Update => match &mut self.updater {
+                Some(u) if u.ready.is_none() => u.ask(),
+                _ => self.restart(),
+            },
             Cmd::NetSettings => unsafe {
                 ShellExecuteW(None, w!("open"), w!("ms-settings:network-status"), None, None, SW_SHOWNORMAL);
             },

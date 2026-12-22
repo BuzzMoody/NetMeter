@@ -57,10 +57,11 @@ struct Dialog {
 
 /// Shows the question and waits. Returns the button chosen (the first is the default),
 /// or `None` if the box was closed.
-pub fn ask(title: PCWSTR, heading: PCWSTR, text: PCWSTR, buttons: &[(PCWSTR, Tone)]) -> Option<usize> {
+pub fn ask(title: PCWSTR, heading: &str, text: &str, buttons: &[(PCWSTR, Tone)]) -> Option<usize> {
     let th = theme::load();
     set_menu_theme(th.dark);
     unsafe {
+        let (heading, text) = (HSTRING::from(heading), HSTRING::from(text));
         let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -81,8 +82,8 @@ pub fn ask(title: PCWSTR, heading: PCWSTR, text: PCWSTR, buttons: &[(PCWSTR, Ton
             h
         };
         let d = Dialog {
-            heading: child(w!("STATIC"), heading, 0, 0),
-            text: child(w!("STATIC"), text, 0, 0),
+            heading: child(w!("STATIC"), PCWSTR(heading.as_ptr()), 0, 0),
+            text: child(w!("STATIC"), PCWSTR(text.as_ptr()), 0, 0),
             buttons: (buttons.iter().enumerate())
                 .map(|(i, &(label, tone))| {
                     let kind = if i == 0 { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON };

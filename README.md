@@ -16,8 +16,8 @@
 </div>
 
 NetMeter sits near your clock and shows how fast you're downloading and uploading right
-now. Click it to see a chart of your speed and how much data you've used. It's free, small,
-and there's nothing to install.
+now. Click it to see a chart of your speed and how much data you've used. It's free and small,
+and it keeps itself up to date.
 
 ## Speeds, charts and totals
 
@@ -61,6 +61,7 @@ Right-click the meter, or choose `⋯` in the panel, to:
 - choose which network connection to measure
 - switch between MB/s and Mbps
 - start NetMeter with Windows
+- check for updates, or turn automatic updates off
 - make the chart smoother, or lighter on your processor
 - turn the blurred background on or off
 
@@ -68,9 +69,10 @@ Right-click the meter, or choose `⋯` in the panel, to:
 
 ## Get started
 
-1. [Download `NetMeter.exe`](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe)
-   and put it in a folder you'll keep. You need 64-bit Windows 11.
-2. Open it. The meter appears in your taskbar, and NetMeter is added to the Start menu.
+1. [Download `NetMeter.exe`](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe).
+   You need 64-bit Windows 11.
+2. Open it. NetMeter installs itself for your account, appears in your taskbar and is added
+   to the Start menu. You can delete the download afterwards.
 3. To have it there every time you sign in, right-click the meter and tick **Start with Windows**.
 
 > [!NOTE]
@@ -85,14 +87,17 @@ The moving one-minute chart uses more while it's open.
 
 **Does it send my data anywhere?**<br>
 No. It reads the counters Windows already keeps for your network connections. It doesn't look
-at what you're doing online, and your history stays on your PC.
+at what you're doing online, and your history stays on your PC. Once a day it asks GitHub
+whether there's a new version; you can turn that off under **Updates** in the menu.
 
 **Can it show which app is using the internet?**<br>
 No. It measures the whole connection, not each app.
 
 **How do I update it?**<br>
-Right-click the meter and choose **Exit NetMeter**, replace the old `NetMeter.exe` with the
-[new one](https://github.com/BuzzMoody/NetMeter/releases/latest), and open it.
+You don't need to. NetMeter downloads new versions by itself and switches to them while
+you're away from your PC. To update right away, right-click the meter and choose
+**Updates › Check for updates**. Versions 1.0.0 and 1.0.1 can't do this yet:
+[download the new one](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe) once and open it.
 
 **How do I remove it?**<br>
 Open **Settings › Apps › Installed apps**, find NetMeter and choose **Uninstall**. It asks

@@ -12,8 +12,9 @@
 //!   theme    — light/dark + accent colour from the system
 //!   settings — tiny key=value config + "start with Windows"
 //!   shortcut — the Start menu entry, which also makes the app searchable
-//!   installed — the Installed apps entry and uninstalling
-//!   dialog   — the uninstall question, in the panel's colours
+//!   installed — installing itself, the Installed apps entry and uninstalling
+//!   update   — finds, checks and installs new versions
+//!   dialog   — questions and messages, in the panel's colours
 //!   menu     — native (dark-mode aware) context menu
 #![windows_subsystem = "windows"]
 
@@ -33,6 +34,7 @@ mod net;
 mod settings;
 mod shortcut;
 mod theme;
+mod update;
 
 fn main() {
     app::run();
