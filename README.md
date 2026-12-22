@@ -1,116 +1,106 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="80" alt="">
+
 # NetMeter
 
-A network speed meter that lives **inside** the Windows 11 taskbar, next to the
-notification area. Pure Rust + Win32 / Direct2D / DirectWrite — a ~500 KB exe,
-~15 MB private memory, about 1 % of one core
-(2–3 % while the flyout is open; more on the 1-minute chart, see below).
+**See your internet speed right in the Windows 11 taskbar.**
 
-- **Taskbar:** two-line ↓/↑ readout that glides between values. Arrows brighten with
-  activity. Hover/pressed states match native taskbar buttons. Follows light/dark mode
-  and your accent colour live.
-- **Click:** flyout with live speeds, a chart (1 min / 1 hour / 24 hours / 7 days /
-  this month) and totals for this session, today, the last 24 hours,
-  the last 7 days and this month, plus the peak for the chart's range.
-  - **The 1-minute chart scrolls all the time.** The others are made of finished minutes:
-    once a minute they glide to the new data, and in between they are completely still.
-  - **Chart frame rate** (in the menu) sets how smoothly it moves. Share of one core with
-    the 1-minute chart open, measured on a 144 Hz display at 150 % scaling: 30 fps ~7 %,
-    60 fps (default) ~14 %, 120 fps ~25 %, 144 Hz ~40 %.
-  - **Hover the chart** to read any point. **Drag across it** to select a span: the
-    header switches to that span's download/upload totals and peak speeds. Click the
-    chart or press Esc to clear it.
-  - **Hover a total** for a tooltip with its average speed. Time the PC was off or
-    asleep in that period doesn't count.
+[**Download for Windows 11**](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe) · [Website and live demo](https://buzzmoody.au/netmeter/)
 
-  The panel uses the Windows 11 acrylic backdrop (the same blur as the system's own
-  flyouts); it falls back to a solid panel when Windows transparency effects are off.
-  Over dark content the acrylic alone turns a flat grey, so NetMeter measures what is
-  behind the panel as it opens and adds a matching tint (none over light content).
-- **Right-click** (or `⋯` in the flyout): the version (click it to open this page), network
-  adapter, units (bytes/bits), chart frame rate, blurred background on/off, start with
-  Windows, network settings, exit.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/taskbar-dark.png">
+  <img src="docs/images/taskbar-light.png" width="320" alt="NetMeter in the taskbar, showing the current download and upload speed">
+</picture>
 
-## Download
+</div>
 
-Get `NetMeter.exe` from the latest release (**Releases**, on the right of the repository
-page), put it in a folder you'll keep and run it. There is nothing to install. It needs
-64-bit Windows 11.
+NetMeter sits near your clock and shows how fast you're downloading and uploading right
+now. Click it to see a chart of your speed and how much data you've used. It's free, small,
+and there's nothing to install.
 
-The first run adds NetMeter to the Start menu, so you can also find it by searching.
-Starting it while it's running opens the panel. If you move the exe, run it once from
-its new place to update the shortcut. If you delete the shortcut, it stays deleted.
+## Speeds, charts and totals
 
-To remove NetMeter, open **Settings › Apps › Installed apps** and choose **Uninstall**. It
-deletes the exe, the shortcut and the startup entry, and asks whether to keep your usage
-history and settings.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">
+  <img src="docs/images/panel-light.png" width="360" align="right" alt="The NetMeter panel, with live speeds, a chart and usage totals">
+</picture>
 
-The program isn't code-signed, so Windows may warn you the first time:
-choose **More info › Run anyway**.
+Click the meter to open the panel.
 
-## How it sits in the taskbar
+- **Live speeds** for download and upload.
+- **A chart** of the last minute, hour, 24 hours, 7 days or this month.
+- **Usage totals** for this session, today, the last 24 hours, the last 7 days and this month.
+- **Your theme.** It follows Windows' light or dark mode and your accent colour.
 
-The meter window is a *child* of `Shell_TrayWnd` (Windows 11 removed deskbands, so
-this is the only real "in the taskbar" option). Being a child means it is hidden,
-covered and moved with the taskbar itself — full-screen apps cover it just like the
-clock and it can never intercept their clicks. It positions itself against
-`TrayNotifyWnd` and follows it when tray icons change; if Explorer restarts it
-re-attaches automatically (`TaskbarCreated`).
+<br clear="right">
 
-## Files
+## Look closer at any moment
 
-| What | Where |
-|---|---|
-| Settings | `%LOCALAPPDATA%\NetMeter\settings.ini` |
-| History | `%LOCALAPPDATA%\NetMeter\history.bin` (per minute for 24 h, per 15 min for 32 days; up to ~140 KB) |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/select-dark.png">
+  <img src="docs/images/select-light.png" width="360" align="right" alt="Part of the chart selected, with the totals for that stretch of time shown above it">
+</picture>
 
-`settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
-`offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
-`fps=30|60|120|display` (chart frame rate),
-`startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
+- **Point at the chart** to read the speed at that time.
+- **Drag across the chart** to add up a stretch of time, such as one big download.
+  Press Esc to go back.
+- **Point at a total** to see its average speed.
 
-## Build
+<br clear="right">
 
-```powershell
-rustup default stable-x86_64-pc-windows-gnu   # or the MSVC toolchain
-cargo build --release
-cargo test
-```
+## Make it yours
 
-`NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
-second time opens the flyout of the running instance.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
+  <img src="docs/images/menu-light.png" width="193" align="right" alt="The NetMeter menu">
+</picture>
 
-`.\install.ps1` copies the release build to `%LOCALAPPDATA%\Programs\NetMeter` and starts it.
+Right-click the meter, or choose `⋯` in the panel, to:
 
-## Release
+- choose which network connection to measure
+- switch between MB/s and Mbps
+- start NetMeter with Windows
+- make the chart smoother, or lighter on your processor
+- turn the blurred background on or off
 
-1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
-   **Patch** (1.0.0 → 1.0.1), **Minor** (→ 1.1.0) or **Major** (→ 2.0.0).
-   **Keep current** releases the version as it stands.
-2. Afterwards run `git pull`: the new version number was committed on GitHub.
+<br clear="right">
 
-The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds
-`NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
-If a test or the build fails, nothing is committed.
+## Get started
 
-Tick **Create a draft** to check it before anyone else can see it. A draft raises the version
-too; after deleting one, pick **Keep current** to use its number again. A version that already
-has a release, a draft or a tag is refused.
+1. [Download `NetMeter.exe`](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe)
+   and put it in a folder you'll keep. You need 64-bit Windows 11.
+2. Open it. The meter appears in your taskbar, and NetMeter is added to the Start menu.
+3. To have it there every time you sign in, right-click the meter and tick **Start with Windows**.
 
-## Source map
+> [!NOTE]
+> Windows may warn you the first time, because the program isn't code-signed.
+> Choose **More info**, then **Run anyway**.
 
-| File | Role |
-|---|---|
-| `app.rs` | state, event queue, message loop + frame clock (only runs as fast as what is moving needs) |
-| `meter.rs` | the taskbar child window |
-| `flyout.rs` | popup panel (DWM acrylic or self-drawn), chart + selection, ranges, table, tooltips |
-| `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
-| `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
-| `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
-| `clock.rs` | local midnight / month start, locale date and time formatting |
-| `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |
-| `theme.rs` | light/dark + accent palette |
-| `menu.rs` | native dark-aware context menu |
-| `settings.rs` | config file + autostart |
-| `shortcut.rs` | the Start menu shortcut |
-| `dialog.rs` | the uninstall question, in the panel's colours |
-| `installed.rs` | the Installed apps entry, uninstalling |
+## Questions
+
+**Does it slow my PC down?**<br>
+Hardly. In the taskbar it uses about 1% of one processor core and about 15 MB of memory.
+The moving one-minute chart uses more while it's open.
+
+**Does it send my data anywhere?**<br>
+No. It reads the counters Windows already keeps for your network connections. It doesn't look
+at what you're doing online, and your history stays on your PC.
+
+**Can it show which app is using the internet?**<br>
+No. It measures the whole connection, not each app.
+
+**How do I update it?**<br>
+Right-click the meter and choose **Exit NetMeter**, replace the old `NetMeter.exe` with the
+[new one](https://github.com/BuzzMoody/NetMeter/releases/latest), and open it.
+
+**How do I remove it?**<br>
+Open **Settings › Apps › Installed apps**, find NetMeter and choose **Uninstall**. It asks
+whether to keep your usage history and settings.
+
+**Something isn't working?**<br>
+[Report a problem](https://github.com/BuzzMoody/NetMeter/issues) and say what you saw.
+
+## For developers
+
+NetMeter is written in Rust. [How it works, how to build it and how to release it](docs/development.md).

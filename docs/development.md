@@ -1,0 +1,112 @@
+# NetMeter for developers
+
+[Back to the readme](../README.md)
+
+NetMeter is pure Rust with Win32, Direct2D and DirectWrite: a ~650 KB exe and ~15 MB of
+private memory.
+
+## Behaviour in detail
+
+It uses about 1 % of one core in the taskbar and 2–3 % while the panel is open. The
+1-minute chart uses more, as shown below.
+
+- **Taskbar:** two-line ↓/↑ readout that glides between values. Arrows brighten with
+  activity. Hover/pressed states match native taskbar buttons. Follows light/dark mode
+  and your accent colour live.
+- **Click:** flyout with live speeds, a chart (1 min / 1 hour / 24 hours / 7 days /
+  this month) and totals for this session, today, the last 24 hours,
+  the last 7 days and this month, plus the peak for the chart's range.
+  - **The 1-minute chart scrolls all the time.** The others are made of finished minutes:
+    once a minute they glide to the new data, and in between they are completely still.
+  - **Chart frame rate** (in the menu) sets how smoothly it moves. Share of one core with
+    the 1-minute chart open, measured on a 144 Hz display at 150 % scaling: 30 fps ~7 %,
+    60 fps (default) ~14 %, 120 fps ~25 %, 144 Hz ~40 %.
+  - **Hover the chart** to read any point. **Drag across it** to select a span: the
+    header switches to that span's download/upload totals and peak speeds. Click the
+    chart or press Esc to clear it.
+  - **Hover a total** for a tooltip with its average speed. Time the PC was off or
+    asleep in that period doesn't count.
+
+  The panel uses the Windows 11 acrylic backdrop (the same blur as the system's own
+  flyouts); it falls back to a solid panel when Windows transparency effects are off.
+  Over dark content the acrylic alone turns a flat grey, so NetMeter measures what is
+  behind the panel as it opens and adds a matching tint (none over light content).
+- **Right-click** (or `⋯` in the flyout): the version (click it to open the GitHub page), network
+  adapter, units (bytes/bits), chart frame rate, blurred background on/off, start with
+  Windows, network settings, exit.
+
+## Start menu shortcut
+
+The first run adds NetMeter to the Start menu, so you can also find it by searching.
+Starting it while it's running opens the panel. If you move the exe, run it once from
+its new place to update the shortcut. If you delete the shortcut, it stays deleted.
+
+## How it sits in the taskbar
+
+The meter window is a *child* of `Shell_TrayWnd` (Windows 11 removed deskbands, so
+this is the only real "in the taskbar" option). Being a child means it is hidden,
+covered and moved with the taskbar itself — full-screen apps cover it just like the
+clock and it can never intercept their clicks. It positions itself against
+`TrayNotifyWnd` and follows it when tray icons change; if Explorer restarts it
+re-attaches automatically (`TaskbarCreated`).
+
+## Files
+
+| What | Where |
+|---|---|
+| Settings | `%LOCALAPPDATA%\NetMeter\settings.ini` |
+| History | `%LOCALAPPDATA%\NetMeter\history.bin` (per minute for 24 h, per 15 min for 32 days; up to ~140 KB) |
+
+`settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
+`offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
+`fps=30|60|120|display` (chart frame rate),
+`startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
+
+## Build
+
+```powershell
+rustup default stable-x86_64-pc-windows-gnu   # or the MSVC toolchain
+cargo build --release
+cargo test
+```
+
+`NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
+second time opens the flyout of the running instance.
+
+`.\install.ps1` copies the release build to `%LOCALAPPDATA%\Programs\NetMeter` and starts it.
+
+## Release
+
+1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
+   **Patch** (1.0.0 → 1.0.1), **Minor** (→ 1.1.0) or **Major** (→ 2.0.0).
+   **Keep current** releases the version as it stands.
+2. Afterwards run `git pull`: the new version number was committed on GitHub.
+
+The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds
+`NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
+If a test or the build fails, nothing is committed.
+
+Tick **Create a draft** to check it before anyone else can see it. A draft raises the version
+too; after deleting one, pick **Keep current** to use its number again. A version that already
+has a release, a draft or a tag is refused.
+
+## Source map
+
+Everything is in `src`.
+
+| File | Role |
+|---|---|
+| `app.rs` | state, event queue, message loop + frame clock (only runs as fast as what is moving needs) |
+| `meter.rs` | the taskbar child window |
+| `flyout.rs` | popup panel (DWM acrylic or self-drawn), chart + selection, ranges, table, tooltips |
+| `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
+| `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
+| `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
+| `clock.rs` | local midnight / month start, locale date and time formatting |
+| `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |
+| `theme.rs` | light/dark + accent palette |
+| `menu.rs` | native dark-aware context menu |
+| `settings.rs` | config file + autostart |
+| `shortcut.rs` | the Start menu shortcut |
+| `dialog.rs` | the uninstall question, in the panel's colours |
+| `installed.rs` | the Installed apps entry, uninstalling |
