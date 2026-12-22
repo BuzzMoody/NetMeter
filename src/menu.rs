@@ -1,15 +1,27 @@
 //! Native context menu. Win32 menus get Windows 11 rounded corners and animations
 //! for free; dark mode needs uxtheme's (undocumented but stable since 1809)
 //! SetPreferredAppMode / FlushMenuThemes, looked up by ordinal.
+//!
+//! The first row shows the version, greyed, and opens the project page. Windows ignores
+//! clicks on greyed items, and an owner-drawn row would lose the native look, so a
+//! message filter picks up the click while the menu is open.
+
+use std::cell::Cell;
 
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::fmt::Units;
+use crate::gfx::{Gfx, Surface};
 use crate::net;
 use crate::settings::{self, Settings, FPS};
+use crate::theme::{Color, Theme};
 
 pub enum Cmd {
     Iface(Option<u64>),
@@ -18,6 +30,7 @@ pub enum Cmd {
     Fps(u32),
     Autostart,
     NetSettings,
+    Repo,
     Exit,
 }
 
@@ -31,6 +44,14 @@ const ID_FPS0: usize = 211;
 const ID_AUTOSTART: usize = 300;
 const ID_NETSET: usize = 301;
 const ID_EXIT: usize = 400;
+const ID_ABOUT: usize = 500;
+
+thread_local! {
+    /// The open menu, for `filter`.
+    static ROOT: Cell<HMENU> = Cell::default();
+    /// The version row was chosen.
+    static ABOUT: Cell<bool> = const { Cell::new(false) };
+}
 
 pub fn set_menu_theme(dark: bool) {
     unsafe {
@@ -55,11 +76,47 @@ fn item(m: HMENU, id: usize, text: &str, checked: bool) {
     }
 }
 
+/// The GitHub mark in the greyed text's colour, sized for the menu `owner` opens.
+pub fn github_icon(g: &Gfx, th: &Theme, owner: HWND) -> Option<HBITMAP> {
+    let px = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(owner).max(96)) };
+    let surf = Surface::new(g, px, px, 1.0).ok()?;
+    // Windows fades the icons of greyed items, so start stronger than the text.
+    let ink = Color { a: 0.85, ..th.text3 };
+    surf.draw(g, |c| c.github(0.0, 0.0, px as f32, ink));
+    Some(surf.into_bitmap())
+}
+
+/// Whether the pointer is on the version row, and not on a submenu covering it.
+unsafe fn on_about(root: HMENU, p: POINT) -> bool {
+    const MN_GETHMENU: u32 = 0x01E1;
+    let menu = SendMessageW(WindowFromPoint(p), MN_GETHMENU, None, None);
+    menu.0 == root.0 as isize && MenuItemFromPoint(None, root, p) == 0
+}
+
+/// Sees every message while the menu is open. Returning 1 keeps it from the menu.
+unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == MSGF_MENU as i32 {
+        let msg = &*(lp.0 as *const MSG);
+        let root = ROOT.get();
+        let chosen = match msg.message {
+            WM_LBUTTONUP | WM_RBUTTONUP => on_about(root, msg.pt),
+            WM_KEYDOWN if msg.wParam.0 == VK_RETURN.0 as usize => GetMenuState(root, ID_ABOUT as u32, MF_BYCOMMAND) & MF_HILITE.0 != 0,
+            _ => false,
+        };
+        if chosen {
+            ABOUT.set(true);
+            let _ = EndMenu();
+            return LRESULT(1);
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
+
 /// Shows the menu at (x, y) screen px. `above`: grow upwards from the point.
 /// `transparency`: Windows transparency effects are on (otherwise the blur item is greyed).
-/// `hz`: the display's refresh rate.
+/// `hz`: the display's refresh rate. `icon`: from `github_icon`; deleted here.
 #[allow(clippy::too_many_arguments)]
-pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32) -> Option<Cmd> {
+pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32, icon: Option<HBITMAP>) -> Option<Cmd> {
     set_menu_theme(dark);
     let ifaces = net::selectable();
     unsafe {
@@ -80,6 +137,16 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
         }
         item(sub_fps, ID_FPS_DISPLAY, &format!("Match display  ({hz} Hz)"), cfg.fps == 0);
 
+        item(root, ID_ABOUT, concat!("NetMeter ", env!("CARGO_PKG_VERSION")), false);
+        let _ = EnableMenuItem(root, ID_ABOUT as u32, MF_BYCOMMAND | MF_GRAYED);
+        if let Some(icon) = icon {
+            // Icon and check marks share one column, so the other rows stay where they were.
+            let style = MENUINFO { cbSize: std::mem::size_of::<MENUINFO>() as u32, fMask: MIM_STYLE, dwStyle: MNS_CHECKORBMP, ..Default::default() };
+            let _ = SetMenuInfo(root, &style);
+            let info = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_BITMAP, hbmpItem: icon, ..Default::default() };
+            let _ = SetMenuItemInfoW(root, ID_ABOUT as u32, false, &info);
+        }
+        let _ = AppendMenuW(root, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(root, MF_POPUP, sub_if.0 as usize, w!("Network adapter"));
         let _ = AppendMenuW(root, MF_POPUP, sub_units.0 as usize, w!("Units"));
         let _ = AppendMenuW(root, MF_POPUP, sub_fps.0 as usize, w!("Chart frame rate"));
@@ -98,9 +165,21 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
         let mut flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY;
         flags |= if above { TPM_BOTTOMALIGN } else { TPM_TOPALIGN };
         flags |= if right { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
+        ROOT.set(root);
+        ABOUT.set(false);
+        let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId());
         let id = TrackPopupMenuEx(root, flags.0, x, y, owner, None).0 as usize;
+        if let Ok(hook) = hook {
+            let _ = UnhookWindowsHookEx(hook);
+        }
         let _ = PostMessageW(owner, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(root); // destroys submenus too
+        if let Some(icon) = icon {
+            let _ = DeleteObject(icon);
+        }
+        if ABOUT.get() {
+            return Some(Cmd::Repo);
+        }
 
         match id {
             ID_AUTO => Some(Cmd::Iface(None)),

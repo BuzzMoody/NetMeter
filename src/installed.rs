@@ -14,6 +14,8 @@ use crate::settings::{self, set_string, Settings};
 use crate::shortcut;
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetMeter");
+/// The project page.
+pub const REPO: &str = "https://github.com/BuzzMoody/NetMeter";
 const TITLE: PCWSTR = w!("Uninstall NetMeter");
 
 /// Lists this exe as installed, at its current place and version.
@@ -24,7 +26,7 @@ pub fn refresh() {
     set_string(KEY, w!("DisplayVersion"), env!("CARGO_PKG_VERSION"));
     set_string(KEY, w!("Publisher"), "BuzzMoody");
     set_string(KEY, w!("DisplayIcon"), &path);
-    set_string(KEY, w!("URLInfoAbout"), "https://github.com/BuzzMoody/NetMeter");
+    set_string(KEY, w!("URLInfoAbout"), REPO);
     set_string(KEY, w!("UninstallString"), &format!("\"{path}\" --uninstall"));
     set_string(KEY, w!("QuietUninstallString"), &format!("\"{path}\" --uninstall --quiet"));
     set_number(w!("NoModify"), 1);

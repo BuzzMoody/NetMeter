@@ -324,6 +324,15 @@ impl Surface {
         }
     }
 
+    /// Keeps only the bitmap, which the caller must delete.
+    pub fn into_bitmap(mut self) -> HBITMAP {
+        unsafe {
+            let _ = GdiFlush();
+            SelectObject(self.dc, self.old);
+        }
+        std::mem::take(&mut self.bmp)
+    }
+
     pub fn copy_to(&self, hdc: HDC, (top, bottom): (i32, i32)) {
         unsafe {
             let _ = BitBlt(hdc, 0, top, self.w, bottom - top, self.dc, 0, top, SRCCOPY);
@@ -438,6 +447,20 @@ impl Canvas<'_> {
         unsafe { self.rt.DrawGeometry(geo, self.b(c), sw, &self.g.round) }
     }
 
+    /// The GitHub mark, `size` wide and high.
+    pub fn github(&self, x: f32, y: f32, size: f32, c: Color) {
+        let at = |px: f32, py: f32| pt(x + px * size / 16.0, y + py * size / 16.0);
+        if let Ok(geo) = self.path(|sink| unsafe {
+            sink.BeginFigure(at(GITHUB_START.0, GITHUB_START.1), D2D1_FIGURE_BEGIN_FILLED);
+            for [x1, y1, x2, y2, x3, y3] in GITHUB {
+                sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: at(x1, y1), point2: at(x2, y2), point3: at(x3, y3) });
+            }
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        }) {
+            unsafe { self.rt.FillGeometry(&geo, self.b(c), None) }
+        }
+    }
+
     /// Fill with a vertical gradient from `top_c` at y0 to `bot_c` at y1.
     pub fn fill_geo_vgrad(&self, geo: &ID2D1PathGeometry, y0: f32, y1: f32, top_c: Color, bot_c: Color) {
         unsafe {
@@ -460,3 +483,37 @@ impl Canvas<'_> {
         unsafe { self.rt.PopAxisAlignedClip() }
     }
 }
+
+/// The GitHub mark in a 16 × 16 box: Bézier curves, each starting where the last one ended.
+const GITHUB_START: (f32, f32) = (6.77, 11.33);
+#[rustfmt::skip]
+const GITHUB: [[f32; 6]; 28] = [
+    [4.7, 11.08, 3.25, 9.59, 3.25, 7.67],
+    [3.25, 6.89, 3.53, 6.05, 4.0, 5.48],
+    [3.8, 4.97, 3.83, 3.87, 4.06, 3.42],
+    [4.69, 3.34, 5.53, 3.67, 6.03, 4.12],
+    [6.62, 3.94, 7.25, 3.84, 8.02, 3.84],
+    [8.78, 3.84, 9.41, 3.94, 9.97, 4.11],
+    [10.45, 3.67, 11.31, 3.34, 11.94, 3.42],
+    [12.16, 3.84, 12.19, 4.94, 11.98, 5.47],
+    [12.48, 6.06, 12.75, 6.86, 12.75, 7.67],
+    [12.75, 9.59, 11.3, 11.05, 9.2, 11.31],
+    [9.73, 11.66, 10.09, 12.41, 10.09, 13.27],
+    [10.09, 13.27, 10.09, 14.89, 10.09, 14.89],
+    [10.09, 15.36, 10.48, 15.62, 10.95, 15.44],
+    [13.78, 14.36, 16.0, 11.53, 16.0, 8.03],
+    [16.0, 3.61, 12.41, 0.0, 7.98, 0.0],
+    [3.56, 0.0, 0.0, 3.61, 0.0, 8.03],
+    [0.01, 11.35, 2.06, 14.31, 5.17, 15.45],
+    [5.59, 15.61, 6.0, 15.33, 6.0, 14.91],
+    [6.0, 14.91, 6.0, 13.66, 6.0, 13.66],
+    [5.78, 13.75, 5.5, 13.81, 5.25, 13.81],
+    [4.22, 13.81, 3.61, 13.25, 3.17, 12.2],
+    [3.0, 11.78, 2.81, 11.53, 2.45, 11.48],
+    [2.27, 11.47, 2.2, 11.39, 2.2, 11.3],
+    [2.2, 11.11, 2.52, 10.97, 2.83, 10.97],
+    [3.28, 10.97, 3.67, 11.25, 4.08, 11.83],
+    [4.39, 12.28, 4.72, 12.48, 5.11, 12.48],
+    [5.5, 12.48, 5.75, 12.34, 6.11, 11.98],
+    [6.38, 11.72, 6.58, 11.48, 6.77, 11.33],
+];

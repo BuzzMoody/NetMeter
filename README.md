@@ -26,8 +26,9 @@ notification area. Pure Rust + Win32 / Direct2D / DirectWrite — a ~500 KB exe,
   flyouts); it falls back to a solid panel when Windows transparency effects are off.
   Over dark content the acrylic alone turns a flat grey, so NetMeter measures what is
   behind the panel as it opens and adds a matching tint (none over light content).
-- **Right-click** (or `⋯` in the flyout): network adapter, units (bytes/bits),
-  chart frame rate, blurred background on/off, start with Windows, network settings, exit.
+- **Right-click** (or `⋯` in the flyout): the version (click it to open this page), network
+  adapter, units (bytes/bits), chart frame rate, blurred background on/off, start with
+  Windows, network settings, exit.
 
 ## Download
 
