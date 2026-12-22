@@ -319,8 +319,14 @@ impl Surface {
             if hdc.is_invalid() {
                 return;
             }
-            let _ = BitBlt(hdc, 0, top, self.w, bottom - top, self.dc, 0, top, SRCCOPY);
+            self.copy_to(hdc, (top, bottom));
             ReleaseDC(hwnd, hdc);
+        }
+    }
+
+    pub fn copy_to(&self, hdc: HDC, (top, bottom): (i32, i32)) {
+        unsafe {
+            let _ = BitBlt(hdc, 0, top, self.w, bottom - top, self.dc, 0, top, SRCCOPY);
         }
     }
 }

@@ -32,7 +32,7 @@ const ID_AUTOSTART: usize = 300;
 const ID_NETSET: usize = 301;
 const ID_EXIT: usize = 400;
 
-fn set_menu_theme(dark: bool) {
+pub fn set_menu_theme(dark: bool) {
     unsafe {
         let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else { return };
         // 135: SetPreferredAppMode(mode) — 2 = ForceDark, 3 = ForceLight

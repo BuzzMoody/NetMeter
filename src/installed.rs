@@ -8,12 +8,13 @@ use std::process::Command;
 
 use windows::core::*;
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::dialog::{self, Tone};
 use crate::settings::{self, set_string, Settings};
 use crate::shortcut;
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetMeter");
+const TITLE: PCWSTR = w!("Uninstall NetMeter");
 
 /// Lists this exe as installed, at its current place and version.
 pub fn refresh() {
@@ -42,19 +43,21 @@ fn set_number(name: PCWSTR, value: u32) {
 pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
     let mut keep = true;
     if !quiet {
-        let answer = ask(
-            w!("NetMeter will be removed from this PC.\n\nKeep your usage history and settings, in case you use it again?"),
-            MB_YESNOCANCEL | MB_ICONQUESTION,
+        let answer = dialog::ask(
+            TITLE,
+            w!("Uninstall NetMeter?"),
+            w!("Keep your usage history and settings for next time?"),
+            &[(w!("Keep history"), Tone::Accent), (w!("Delete history"), Tone::Danger), (w!("Cancel"), Tone::Plain)],
         );
         match answer {
-            IDYES => {}
-            IDNO => keep = false,
+            Some(0) => {}
+            Some(1) => keep = false,
             _ => return,
         }
     }
     if !close() {
         if !quiet {
-            ask(w!("NetMeter is still running. Close it, then try again."), MB_OK | MB_ICONWARNING);
+            dialog::ask(TITLE, w!("NetMeter is still running"), w!("Close it, then try again."), &[(w!("OK"), Tone::Plain)]);
         }
         return;
     }
@@ -74,10 +77,6 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
     if let Ok(exe) = std::env::current_exe() {
         delete_after_exit(&exe);
     }
-}
-
-fn ask(text: PCWSTR, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
-    unsafe { MessageBoxW(None, text, w!("Uninstall NetMeter"), style | MB_SETFOREGROUND) }
 }
 
 /// A running exe can't delete itself, so a hidden command prompt retries until it can.
