@@ -1,9 +1,13 @@
-//! The entry in Settings › Apps › Installed apps, and the uninstall it starts.
+//! Installing, the entry in Settings › Apps › Installed apps, and the uninstall it starts.
 //!
-//! There is no installer: the app lists itself, and removes itself with `--uninstall`.
+//! There is no separate installer: opened from anywhere else, the exe copies itself to the
+//! user's programs folder and carries on from there, which needs no administrator rights.
+//! It lists itself, and removes itself with `--uninstall`.
 
+use std::fs;
+use std::io::{self, Write};
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use windows::core::*;
@@ -12,11 +16,99 @@ use windows::Win32::System::Registry::*;
 use crate::dialog::{self, Tone};
 use crate::settings::{self, set_string, Settings};
 use crate::shortcut;
+use crate::update::number;
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetMeter");
 /// The project page.
 pub const REPO: &str = "https://github.com/BuzzMoody/NetMeter";
 const TITLE: PCWSTR = w!("Uninstall NetMeter");
+
+/// Where the installed exe lives. The data folder is next to it in AppData\Local.
+fn home() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs\\NetMeter\\NetMeter.exe"))
+}
+
+/// Whether this is the installed exe.
+pub fn at_home() -> bool {
+    let same = || Some(home()?.canonicalize().ok()? == std::env::current_exe().ok()?.canonicalize().ok()?);
+    same().unwrap_or(false)
+}
+
+/// Installs this exe and starts the installed one, unless this is it. An older version is
+/// replaced, a newer one kept. `close` ends a running instance; false if it can't.
+/// Returns whether this process is done.
+pub fn install(close: impl Fn() -> bool) -> bool {
+    // Development builds and `--no-install` run from where they are.
+    if cfg!(debug_assertions) || std::env::args().any(|a| a == "--no-install") || at_home() {
+        return false;
+    }
+    let Some(home) = home() else { return false };
+    if !home.exists() || number(&listed_version()) < number(env!("CARGO_PKG_VERSION")) {
+        if !close() {
+            still_running(w!("Install NetMeter"));
+            return true;
+        }
+        if let Err(e) = copy_to(&home) {
+            // Still useful from here.
+            crate::app::log(&format!("installing failed: {e}"));
+            return false;
+        }
+    }
+    // Through Explorer, so that it doesn't close along with whatever started this one.
+    Command::new("explorer.exe").raw_arg(format!("\"{}\"", home.display())).spawn().is_ok()
+}
+
+fn copy_to(home: &Path) -> io::Result<()> {
+    // Not fs::copy: that would also copy the "from the internet" mark, and Windows would
+    // ask again about the exe the user has just allowed.
+    let exe = fs::read(std::env::current_exe()?)?;
+    if let Some(dir) = home.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    replace(home, &exe)
+}
+
+/// Swaps in a new exe, even while the old one is running. It stays next to it as .old.
+pub fn replace(home: &Path, exe: &[u8]) -> io::Result<()> {
+    let (new, old) = (home.with_extension("new"), home.with_extension("old"));
+    let mut file = fs::File::create(&new)?;
+    file.write_all(exe)?;
+    file.sync_all()?; // a power cut must not leave a half-written exe in place
+    drop(file);
+    if home.exists() {
+        fs::rename(home, &old)?;
+    }
+    fs::rename(&new, home).inspect_err(|_| {
+        let _ = fs::rename(&old, home);
+    })
+}
+
+/// Undoes `replace`.
+pub fn put_back(home: &Path) -> io::Result<()> {
+    fs::rename(home.with_extension("old"), home)
+}
+
+/// Deletes what `replace` left behind.
+pub fn tidy() {
+    if let (true, Ok(exe)) = (at_home(), std::env::current_exe()) {
+        let _ = fs::remove_file(exe.with_extension("old"));
+        let _ = fs::remove_file(exe.with_extension("new"));
+    }
+}
+
+/// The version `refresh` last listed.
+fn listed_version() -> String {
+    let mut buf = [0u16; 32];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    unsafe {
+        let _ = RegGetValueW(HKEY_CURRENT_USER, KEY, w!("DisplayVersion"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut size));
+    }
+    String::from_utf16_lossy(&buf).trim_end_matches('\0').into()
+}
+
+fn still_running(title: PCWSTR) {
+    dialog::ask(title, "NetMeter is still running", "Close it, then try again.", &[(w!("OK"), Tone::Plain)]);
+}
 
 /// Lists this exe as installed, at its current place and version.
 pub fn refresh() {
@@ -31,7 +123,7 @@ pub fn refresh() {
     set_string(KEY, w!("QuietUninstallString"), &format!("\"{path}\" --uninstall --quiet"));
     set_number(w!("NoModify"), 1);
     set_number(w!("NoRepair"), 1);
-    set_number(w!("EstimatedSize"), std::fs::metadata(&exe).map_or(0, |m| m.len().div_ceil(1024) as u32));
+    set_number(w!("EstimatedSize"), fs::metadata(&exe).map_or(0, |m| m.len().div_ceil(1024) as u32));
 }
 
 fn set_number(name: PCWSTR, value: u32) {
@@ -47,8 +139,8 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
     if !quiet {
         let answer = dialog::ask(
             TITLE,
-            w!("Uninstall NetMeter?"),
-            w!("Keep your usage history and settings for next time?"),
+            "Uninstall NetMeter?",
+            "Keep your usage history and settings for next time?",
             &[(w!("Keep history"), Tone::Accent), (w!("Delete history"), Tone::Danger), (w!("Cancel"), Tone::Plain)],
         );
         match answer {
@@ -59,10 +151,11 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
     }
     if !close() {
         if !quiet {
-            dialog::ask(TITLE, w!("NetMeter is still running"), w!("Close it, then try again."), &[(w!("OK"), Tone::Plain)]);
+            still_running(TITLE);
         }
         return;
     }
+    tidy();
     settings::forget_autostart();
     let _ = shortcut::remove();
     if keep {
@@ -71,7 +164,7 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
         cfg.start_menu = false;
         cfg.save();
     } else {
-        let _ = std::fs::remove_dir_all(settings::data_dir());
+        let _ = fs::remove_dir_all(settings::data_dir());
     }
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, KEY);
@@ -109,9 +202,9 @@ mod tests {
     fn deletes_the_exe_and_its_empty_folder() {
         let base = std::env::temp_dir().join(format!("netmeter & 100% {}", std::process::id()));
         let dir = base.join("NetMeter");
-        std::fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("NetMeter.exe");
-        std::fs::write(&exe, "x").unwrap();
+        fs::write(&exe, "x").unwrap();
         delete_after_exit(&exe);
         for _ in 0..100 {
             if !dir.exists() {
@@ -120,6 +213,21 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         assert!(!dir.exists());
-        std::fs::remove_dir(&base).unwrap();
+        fs::remove_dir(&base).unwrap();
+    }
+
+    #[test]
+    fn replaces_and_puts_back() {
+        let dir = std::env::temp_dir().join(format!("netmeter-replace-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("NetMeter.exe");
+        replace(&exe, b"1").unwrap(); // nothing there yet
+        replace(&exe, b"2").unwrap();
+        replace(&exe, b"3").unwrap(); // over a leftover .old
+        assert_eq!(fs::read(&exe).unwrap(), b"3");
+        put_back(&exe).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"2");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

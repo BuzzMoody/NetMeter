@@ -29,6 +29,9 @@ pub enum Cmd {
     Blur,
     Fps(u32),
     Autostart,
+    AutoUpdate,
+    /// Look for an update, or restart into the one that is ready.
+    Update,
     NetSettings,
     Repo,
     Exit,
@@ -43,6 +46,8 @@ const ID_FPS_DISPLAY: usize = 210;
 const ID_FPS0: usize = 211;
 const ID_AUTOSTART: usize = 300;
 const ID_NETSET: usize = 301;
+const ID_UPDATE: usize = 302;
+const ID_AUTOUPDATE: usize = 303;
 const ID_EXIT: usize = 400;
 const ID_ABOUT: usize = 500;
 
@@ -115,8 +120,9 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 /// Shows the menu at (x, y) screen px. `above`: grow upwards from the point.
 /// `transparency`: Windows transparency effects are on (otherwise the blur item is greyed).
 /// `hz`: the display's refresh rate. `icon`: from `github_icon`; deleted here.
+/// `update`: the version that is ready to restart into; the outer `None` hides updates.
 #[allow(clippy::too_many_arguments)]
-pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32, icon: Option<HBITMAP>) -> Option<Cmd> {
+pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32, icon: Option<HBITMAP>, update: Option<Option<&str>>) -> Option<Cmd> {
     set_menu_theme(dark);
     let ifaces = net::selectable();
     unsafe {
@@ -156,6 +162,13 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
         }
         let _ = AppendMenuW(root, MF_SEPARATOR, 0, None);
         item(root, ID_AUTOSTART, "Start with Windows", settings::autostart_enabled());
+        if let Some(ready) = update {
+            let sub = CreatePopupMenu().ok()?;
+            let text = ready.map_or("Check for updates".into(), |v| format!("Restart to use {v}"));
+            item(sub, ID_UPDATE, &text, false);
+            item(sub, ID_AUTOUPDATE, "Update automatically", cfg.auto_update);
+            let _ = AppendMenuW(root, MF_POPUP, sub.0 as usize, w!("Updates"));
+        }
         item(root, ID_NETSET, "Network settings", false);
         let _ = AppendMenuW(root, MF_SEPARATOR, 0, None);
         item(root, ID_EXIT, "Exit NetMeter", false);
@@ -189,6 +202,8 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
             ID_FPS_DISPLAY => Some(Cmd::Fps(0)),
             i if i >= ID_FPS0 && i < ID_FPS0 + FPS.len() => Some(Cmd::Fps(FPS[i - ID_FPS0])),
             ID_AUTOSTART => Some(Cmd::Autostart),
+            ID_UPDATE => Some(Cmd::Update),
+            ID_AUTOUPDATE => Some(Cmd::AutoUpdate),
             ID_NETSET => Some(Cmd::NetSettings),
             ID_EXIT => Some(Cmd::Exit),
             i if i >= ID_IFACE0 && i < ID_IFACE0 + ifaces.len() => Some(Cmd::Iface(Some(ifaces[i - ID_IFACE0].luid))),
