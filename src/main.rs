@@ -13,6 +13,7 @@
 //!   settings — tiny key=value config + "start with Windows"
 //!   shortcut — the Start menu entry, which also makes the app searchable
 //!   installed — the Installed apps entry and uninstalling
+//!   dialog   — the uninstall question, in the panel's colours
 //!   menu     — native (dark-mode aware) context menu
 #![windows_subsystem = "windows"]
 
@@ -20,6 +21,7 @@ mod anim;
 mod app;
 mod clock;
 mod curve;
+mod dialog;
 mod flyout;
 mod fmt;
 mod gfx;

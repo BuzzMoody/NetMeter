@@ -111,4 +111,5 @@ has a release, a draft or a tag is refused.
 | `menu.rs` | native dark-aware context menu |
 | `settings.rs` | config file + autostart |
 | `shortcut.rs` | the Start menu shortcut |
+| `dialog.rs` | the uninstall question, in the panel's colours |
 | `installed.rs` | the Installed apps entry, uninstalling |
