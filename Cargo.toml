@@ -1,6 +1,6 @@
 [package]
 name = "netmeter"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 description = "A tiny, theme-aware network speed meter that lives inside the Windows 11 taskbar"
 build = "build.rs"
