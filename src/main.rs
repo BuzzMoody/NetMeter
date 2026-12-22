@@ -1,0 +1,33 @@
+//! NetMeter — a network speed meter that lives *inside* the Windows 11 taskbar.
+//!
+//! Architecture (single UI thread, no async runtime, no allocator-heavy frameworks):
+//!
+//!   app      — owns all state, runs the message loop and the frame clock
+//!   meter    — the two-line readout, a layered child window of `Shell_TrayWnd`
+//!   flyout   — the click-to-open panel with live chart and totals
+//!   net      — samples interface counters via GetIfTable2
+//!   history  — 1-second / 1-minute / 15-minute ring buffers, persisted to disk
+//!   clock    — local calendar boundaries and locale date/time formatting
+//!   gfx      — Direct2D/DirectWrite helpers drawing into layered-window bitmaps
+//!   theme    — light/dark + accent colour from the system
+//!   settings — tiny key=value config + "start with Windows"
+//!   menu     — native (dark-mode aware) context menu
+#![windows_subsystem = "windows"]
+
+mod anim;
+mod app;
+mod clock;
+mod curve;
+mod flyout;
+mod fmt;
+mod gfx;
+mod history;
+mod menu;
+mod meter;
+mod net;
+mod settings;
+mod theme;
+
+fn main() {
+    app::run();
+}

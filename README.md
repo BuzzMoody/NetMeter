@@ -1,0 +1,97 @@
+# NetMeter
+
+A network speed meter that lives **inside** the Windows 11 taskbar, next to the
+notification area. Pure Rust + Win32 / Direct2D / DirectWrite — a ~500 KB exe,
+~15 MB private memory, about 1 % of one core
+(2–3 % while the flyout is open; more on the 1-minute chart, see below).
+
+- **Taskbar:** two-line ↓/↑ readout that glides between values. Arrows brighten with
+  activity. Hover/pressed states match native taskbar buttons. Follows light/dark mode
+  and your accent colour live.
+- **Click:** flyout with live speeds, a chart (1 min / 1 hour / 24 hours / 7 days /
+  this month) and totals for this session, today, the last 24 hours,
+  the last 7 days and this month, plus the peak for the chart's range.
+  - **The 1-minute chart scrolls all the time.** The others are made of finished minutes:
+    once a minute they glide to the new data, and in between they are completely still.
+  - **Chart frame rate** (in the menu) sets how smoothly it moves. Share of one core with
+    the 1-minute chart open, measured on a 144 Hz display at 150 % scaling: 30 fps ~7 %,
+    60 fps (default) ~14 %, 120 fps ~25 %, 144 Hz ~40 %.
+  - **Hover the chart** to read any point. **Drag across it** to select a span: the
+    header switches to that span's download/upload totals and peak speeds. Click the
+    chart or press Esc to clear it.
+  - **Hover a total** for a tooltip with its average speed. Time the PC was off or
+    asleep in that period doesn't count.
+
+  The panel uses the Windows 11 acrylic backdrop (the same blur as the system's own
+  flyouts); it falls back to a solid panel when Windows transparency effects are off.
+  Over dark content the acrylic alone turns a flat grey, so NetMeter measures what is
+  behind the panel as it opens and adds a matching tint (none over light content).
+- **Right-click** (or `⋯` in the flyout): network adapter, units (bytes/bits),
+  chart frame rate, blurred background on/off, start with Windows, network settings, exit.
+
+## Download
+
+Get `NetMeter.exe` from the latest release (**Releases**, on the right of the repository
+page), put it in a folder you'll keep and run it. There is nothing to install. It needs
+64-bit Windows 11.
+
+The program isn't code-signed, so Windows may warn you the first time:
+choose **More info › Run anyway**.
+
+## How it sits in the taskbar
+
+The meter window is a *child* of `Shell_TrayWnd` (Windows 11 removed deskbands, so
+this is the only real "in the taskbar" option). Being a child means it is hidden,
+covered and moved with the taskbar itself — full-screen apps cover it just like the
+clock and it can never intercept their clicks. It positions itself against
+`TrayNotifyWnd` and follows it when tray icons change; if Explorer restarts it
+re-attaches automatically (`TaskbarCreated`).
+
+## Files
+
+| What | Where |
+|---|---|
+| Settings | `%LOCALAPPDATA%\NetMeter\settings.ini` |
+| History | `%LOCALAPPDATA%\NetMeter\history.bin` (per minute for 24 h, per 15 min for 32 days; up to ~140 KB) |
+
+`settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
+`offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
+`fps=30|60|120|display` (chart frame rate).
+
+## Build
+
+```powershell
+rustup default stable-x86_64-pc-windows-gnu   # or the MSVC toolchain
+cargo build --release
+cargo test
+```
+
+`NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
+second time opens the flyout of the running instance.
+
+`.\install.ps1` copies the release build to `%LOCALAPPDATA%\Programs\NetMeter` and starts it.
+
+## Release
+
+1. Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and push.
+2. On GitHub, open **Actions › Release › Run workflow**.
+
+The workflow runs the tests, builds `NetMeter.exe` and publishes it as release `v<version>`.
+Tick **Create a draft** to check it before anyone else can see it. A version that already
+has a release is refused.
+
+## Source map
+
+| File | Role |
+|---|---|
+| `app.rs` | state, event queue, message loop + frame clock (only runs as fast as what is moving needs) |
+| `meter.rs` | the taskbar child window |
+| `flyout.rs` | popup panel (DWM acrylic or self-drawn), chart + selection, ranges, table, tooltips |
+| `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
+| `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
+| `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
+| `clock.rs` | local midnight / month start, locale date and time formatting |
+| `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |
+| `theme.rs` | light/dark + accent palette |
+| `menu.rs` | native dark-aware context menu |
+| `settings.rs` | config file + autostart |
