@@ -11,5 +11,6 @@ Get-Process NetMeter -ErrorAction SilentlyContinue | Wait-Process -Timeout 5 -Er
 
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item $Exe $target -Force
-Start-Process $target
+# Through Explorer, so NetMeter doesn't close along with this terminal.
+Start-Process explorer.exe "`"$target`""
 Write-Host "NetMeter installed to $target and started."
