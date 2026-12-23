@@ -206,7 +206,7 @@ fn delete_after_exit(exe: &Path) {
         .raw_arg(format!("/d /s /c \"{script}\""))
         .env("NETMETER_EXE", exe)
         .env("NETMETER_DIR", dir.unwrap_or(exe))
-        .current_dir(std::env::temp_dir())
+        .current_dir(&system) // where cmd looks for ping first
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 }
@@ -219,7 +219,7 @@ mod tests {
     fn finds_windows_programs_by_full_path() {
         let explorer = windows_folder(GetSystemWindowsDirectoryW).unwrap().join("explorer.exe");
         let system = windows_folder(GetSystemDirectoryW).unwrap();
-        for program in [explorer, system.join("cmd.exe")] {
+        for program in [explorer, system.join("cmd.exe"), system.join("ping.exe")] {
             assert!(program.is_absolute() && program.is_file(), "{}", program.display());
         }
     }
