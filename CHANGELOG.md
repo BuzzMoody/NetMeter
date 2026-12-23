@@ -5,6 +5,8 @@
 
 ## Next
 
+## 1.1.2
+
 - **NetMeter is open source.** Anyone can use, change and share it under the MIT licence.
 - **Reporting a problem is easier.** A [short form](https://github.com/BuzzMoody/NetMeter/issues/new?template=problem.yml) asks for what's needed to fix it.
 
