@@ -17,6 +17,7 @@
 //!   update   — finds, checks and installs new versions
 //!   dialog   — questions and messages, in the panel's colours
 //!   menu     — native (dark-mode aware) context menu
+//!   system32 — loads Windows' DLLs from System32, never from next to the exe
 #![windows_subsystem = "windows"]
 
 mod anim;
@@ -35,9 +36,11 @@ mod meter;
 mod net;
 mod settings;
 mod shortcut;
+mod system32;
 mod theme;
 mod update;
 
 fn main() {
+    system32::only();
     app::run();
 }
