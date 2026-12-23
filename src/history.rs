@@ -12,9 +12,10 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::Path;
 
+use crate::disk;
 use crate::net::Sample;
 
 const N: usize = 1440;
@@ -71,7 +72,6 @@ pub struct History {
     /// Totals since NetMeter started.
     pub session: Totals,
     last_min: u32,
-    pub dirty: bool,
     /// The file on disk exists but could not be read yet, so it must not be replaced.
     pub unread: bool,
 }
@@ -117,7 +117,6 @@ impl History {
             secs_t: 0.0,
             session: Totals::default(),
             last_min: 0,
-            dirty: false,
             unread: false,
         }
     }
@@ -141,7 +140,6 @@ impl History {
         self.secs_t = now;
         // Follows the clock even backwards, in case it was wrong and has been corrected.
         self.last_min = now_min;
-        self.dirty = true;
     }
 
     fn min(&self, m: u32) -> Option<&Slot> {
@@ -247,6 +245,7 @@ impl History {
         }
     }
 
+    /// Saves in the background: see `disk`.
     pub fn save(&mut self, path: &Path) {
         if self.unread {
             self.merge_file(path);
@@ -268,12 +267,7 @@ impl History {
                 buf.extend_from_slice(&s.secs.to_le_bytes());
             }
         }
-        // Write-then-rename so a crash mid-write never corrupts history.
-        let tmp = path.with_extension("tmp");
-        let ok = fs::File::create(&tmp).and_then(|mut f| f.write_all(&buf)).is_ok();
-        if ok && fs::rename(&tmp, path).is_ok() {
-            self.dirty = false;
-        }
+        disk::save(path.into(), buf);
     }
 
     pub fn load(path: &Path, now_min: u32) -> Self {
@@ -476,14 +470,17 @@ mod tests {
         let mut old = History::new();
         fill(&mut old, NOW - 600, NOW - 1);
         old.save(&p);
+        disk::finish();
         let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
         let mut h = History::load(&p, NOW);
         assert!(h.unread);
         fill(&mut h, NOW, NOW);
         h.save(&p);
+        disk::finish();
         drop(lock);
         assert_eq!(History::load(&p, NOW).totals(NOW - 1439, NOW + 1).dn, 600 * MB);
         h.save(&p); // readable again: old and new are merged
+        disk::finish();
         assert_eq!(History::load(&p, NOW).totals(NOW - 1439, NOW + 1).dn, 601 * MB);
         let _ = fs::remove_dir_all(p.parent().unwrap());
     }
@@ -495,6 +492,7 @@ mod tests {
         let mut h = History::load(&p, NOW);
         fill(&mut h, NOW, NOW);
         h.save(&p);
+        disk::finish();
         let kept = p.with_file_name(format!("history-unreadable-{NOW}.bin"));
         assert_eq!(fs::read(kept).unwrap(), b"something else");
         assert_eq!(History::load(&p, NOW).totals(NOW, NOW + 1).dn, MB);

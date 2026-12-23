@@ -89,6 +89,11 @@ re-attaches automatically (`TaskbarCreated`).
 `skip=<version>` (an update that didn't start here),
 `startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
 
+A save writes a new file next to the old one, flushes it to the disk and only then swaps it in,
+so a power cut leaves either the old file or the new one in full. History is saved every five
+minutes and on exit, settings when you change them. It happens on another thread, because
+waiting for the disk on the main one would hold up the animations and the taskbar.
+
 ## Build
 
 ```powershell
@@ -99,6 +104,9 @@ cargo test
 
 `NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
 second time opens the flyout of the running instance.
+
+GitHub runs the tests on every pull request (`.github/workflows/test.yml`). That workflow can only
+read the repository and doesn't get the signing key.
 
 ## Release
 
@@ -134,6 +142,7 @@ Everything is in `src`.
 | `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
 | `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
 | `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
+| `disk.rs` | saving files so that a power cut can't lose them, in the background |
 | `clock.rs` | local midnight / month start, locale date and time formatting |
 | `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |
 | `theme.rs` | light/dark + accent palette |
