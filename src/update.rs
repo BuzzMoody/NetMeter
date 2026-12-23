@@ -22,6 +22,7 @@ use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
 use crate::dialog::{self, Tone};
+use crate::disk;
 use crate::history::Totals;
 use crate::installed;
 use crate::settings::Settings;
@@ -140,6 +141,7 @@ pub fn restart(version: &str, session: Totals) {
         let mut cfg = Settings::load();
         cfg.skip = version.into();
         cfg.save();
+        disk::finish();
         let _ = start();
     }
 }

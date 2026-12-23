@@ -14,6 +14,7 @@ use windows::core::*;
 use windows::Win32::System::Registry::*;
 
 use crate::dialog::{self, Tone};
+use crate::disk;
 use crate::settings::{self, set_string, Settings};
 use crate::shortcut;
 use crate::update::number;
@@ -163,6 +164,7 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
         let mut cfg = Settings::load();
         cfg.start_menu = false;
         cfg.save();
+        disk::finish();
     } else {
         let _ = fs::remove_dir_all(settings::data_dir());
     }

@@ -28,6 +28,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::clock;
+use crate::disk;
 use crate::flyout::{self, FlyAction, FlyData, Flyout, Row, SelStats, N_RANGES};
 use crate::gfx::Gfx;
 use crate::history::{History, Totals, View};
@@ -187,6 +188,7 @@ unsafe extern "system" fn ctrl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     if let Ok(mut a) = a.try_borrow_mut() {
                         if let Some(app) = a.as_mut() {
                             app.save();
+                            disk::finish();
                         }
                     }
                 });
@@ -360,6 +362,7 @@ pub fn run() {
 
         let Some(mut app) = APP.with(|a| a.borrow_mut().take()) else { return };
         app.save();
+        disk::finish();
         if !app.hook.is_invalid() {
             let _ = UnhookWinEvent(app.hook);
         }
@@ -534,7 +537,7 @@ impl App {
             self.refresh_stats();
             self.fly.invalidate();
         }
-        if self.hist.dirty && self.last_save.elapsed() >= SAVE_EVERY {
+        if self.last_save.elapsed() >= SAVE_EVERY {
             self.save();
         }
         let busy = self.fly.visible();

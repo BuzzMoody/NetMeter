@@ -7,6 +7,7 @@
 //!   flyout   — the click-to-open panel with live chart and totals
 //!   net      — samples interface counters via GetIfTable2
 //!   history  — 1-second / 1-minute / 15-minute ring buffers, persisted to disk
+//!   disk     — saves files safely, in the background
 //!   clock    — local calendar boundaries and locale date/time formatting
 //!   gfx      — Direct2D/DirectWrite helpers drawing into layered-window bitmaps
 //!   theme    — light/dark + accent colour from the system
@@ -23,6 +24,7 @@ mod app;
 mod clock;
 mod curve;
 mod dialog;
+mod disk;
 mod flyout;
 mod fmt;
 mod gfx;

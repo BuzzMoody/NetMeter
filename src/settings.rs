@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use windows::core::{w, PCWSTR};
 use windows::Win32::System::Registry::*;
 
+use crate::disk;
 use crate::fmt::Units;
 use crate::theme::read_binary;
 
@@ -77,6 +78,7 @@ impl Settings {
         s
     }
 
+    /// Saves in the background: see `disk`.
     pub fn save(&self) {
         let text = format!(
             "units={}\ninterface={}\nrange={}\noffset={}\nblur={}\nfps={}\nupdates={}\n{}{}",
@@ -90,7 +92,7 @@ impl Settings {
             if self.start_menu { "startmenu=added\n" } else { "" },
             if self.skip.is_empty() { String::new() } else { format!("skip={}\n", self.skip) }
         );
-        let _ = fs::write(data_dir().join("settings.ini"), text);
+        disk::save(data_dir().join("settings.ini"), text.into_bytes());
     }
 }
 
