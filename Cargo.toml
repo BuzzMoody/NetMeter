@@ -2,6 +2,7 @@
 name = "netmeter"
 version = "1.1.1"
 edition = "2021"
+license = "MIT"
 description = "A tiny, theme-aware network speed meter that lives inside the Windows 11 taskbar"
 build = "build.rs"
 
