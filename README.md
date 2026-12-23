@@ -104,8 +104,11 @@ Open **Settings › Apps › Installed apps**, find NetMeter and choose **Uninst
 whether to keep your usage history and settings.
 
 **Something isn't working?**<br>
-[Report a problem](https://github.com/BuzzMoody/NetMeter/issues) and say what you saw.
+[Report a problem](https://github.com/BuzzMoody/NetMeter/issues/new?template=problem.yml) and say what you saw.
 
 ## For developers
 
 NetMeter is written in Rust. [How it works, how to build it and how to release it](docs/development.md).
+
+It's open source under the [MIT licence](LICENSE): use, change and share it as you like, as long as
+you keep the copyright notice.

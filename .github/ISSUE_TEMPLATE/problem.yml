@@ -1,0 +1,35 @@
+name: Report a problem
+description: Something in NetMeter isn't working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public, so leave out anything private, such as your name or network name.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Say what you did, what happened and what you expected. You can paste a screenshot here.
+    validations:
+      required: true
+  - type: input
+    id: netmeter
+    attributes:
+      label: NetMeter version
+      description: Right-click the meter. The version is in the menu.
+      placeholder: 1.1.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type winver and press Enter.
+      placeholder: Windows 11, version 25H2 (OS Build 26200.1234)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: For example, whether it happens every time, or whether you use a VPN or more than one screen.
