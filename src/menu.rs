@@ -11,7 +11,7 @@ use std::cell::Cell;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -60,7 +60,7 @@ thread_local! {
 
 pub fn set_menu_theme(dark: bool) {
     unsafe {
-        let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+        let Ok(ux) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
         // 135: SetPreferredAppMode(mode) — 2 = ForceDark, 3 = ForceLight
         // 136: FlushMenuThemes()
         if let Some(f) = GetProcAddress(ux, PCSTR(135 as *const u8)) {

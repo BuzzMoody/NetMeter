@@ -147,6 +147,7 @@ Everything is in `src`.
 | `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |
 | `theme.rs` | light/dark + accent palette |
 | `menu.rs` | native dark-aware context menu |
+| `system32.rs` | loads Windows' DLLs from System32, never from next to the exe |
 | `settings.rs` | config file + autostart |
 | `shortcut.rs` | the Start menu shortcut |
 | `dialog.rs` | questions and messages, in the panel's colours |
