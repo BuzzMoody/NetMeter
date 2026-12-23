@@ -100,8 +100,6 @@ cargo test
 `NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
 second time opens the flyout of the running instance.
 
-`.\install.ps1` copies the release build to `%LOCALAPPDATA%\Programs\NetMeter` and starts it.
-
 ## Release
 
 1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
