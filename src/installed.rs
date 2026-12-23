@@ -4,14 +4,17 @@
 //! user's programs folder and carries on from there, which needs no administrator rights.
 //! It lists itself, and removes itself with `--uninstall`.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use windows::core::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 
 use crate::dialog::{self, Tone};
 use crate::disk;
@@ -35,6 +38,16 @@ pub fn at_home() -> bool {
     same().unwrap_or(false)
 }
 
+/// One of Windows' own folders, as `read` reports it. Windows' programs are started from there
+/// by full path: a bare name is looked for next to this exe first, and in a download folder
+/// that can be anyone's file.
+fn windows_folder(read: unsafe fn(Option<&mut [u16]>) -> u32) -> Option<PathBuf> {
+    let mut buf = [0u16; 1024];
+    let len = unsafe { read(Some(&mut buf)) } as usize;
+    // 0 is a failure. A path that doesn't fit gives the size it needs.
+    (1..buf.len()).contains(&len).then(|| OsString::from_wide(&buf[..len]).into())
+}
+
 /// Installs this exe and starts the installed one, unless this is it. An older version is
 /// replaced, a newer one kept. `close` ends a running instance; false if it can't.
 /// Returns whether this process is done.
@@ -56,7 +69,8 @@ pub fn install(close: impl Fn() -> bool) -> bool {
         }
     }
     // Through Explorer, so that it doesn't close along with whatever started this one.
-    Command::new("explorer.exe").raw_arg(format!("\"{}\"", home.display())).spawn().is_ok()
+    let Some(windows) = windows_folder(GetSystemWindowsDirectoryW) else { return false };
+    Command::new(windows.join("explorer.exe")).raw_arg(format!("\"{}\"", home.display())).spawn().is_ok()
 }
 
 fn copy_to(home: &Path) -> io::Result<()> {
@@ -180,6 +194,7 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
 /// It also removes the exe's folder if that is NetMeter's own and now empty.
 fn delete_after_exit(exe: &Path) {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Some(system) = windows_folder(GetSystemDirectoryW) else { return };
     let dir = exe.parent().filter(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("NetMeter")));
     // Everything after the first `if` depends on it, so the loop does nothing once the exe is gone.
     let script = format!(
@@ -187,7 +202,7 @@ fn delete_after_exit(exe: &Path) {
         if dir.is_some() { " & rmdir \"%NETMETER_DIR%\"" } else { "" }
     );
     // The paths go through variables so that no character in them is read as a command.
-    let _ = Command::new("cmd.exe")
+    let _ = Command::new(system.join("cmd.exe"))
         .raw_arg(format!("/d /s /c \"{script}\""))
         .env("NETMETER_EXE", exe)
         .env("NETMETER_DIR", dir.unwrap_or(exe))
@@ -199,6 +214,15 @@ fn delete_after_exit(exe: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_windows_programs_by_full_path() {
+        let explorer = windows_folder(GetSystemWindowsDirectoryW).unwrap().join("explorer.exe");
+        let system = windows_folder(GetSystemDirectoryW).unwrap();
+        for program in [explorer, system.join("cmd.exe")] {
+            assert!(program.is_absolute() && program.is_file(), "{}", program.display());
+        }
+    }
 
     #[test]
     fn deletes_the_exe_and_its_empty_folder() {
