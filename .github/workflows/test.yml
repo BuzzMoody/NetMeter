@@ -1,0 +1,34 @@
+# Runs the tests on every pull request.
+name: Test
+
+on: pull_request
+
+# Pull requests can contain anyone's code: read-only, and no secrets.
+permissions:
+  contents: read
+
+# A new push replaces the run before it.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The same toolchain as a release.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+
+      - name: Test
+        run: cargo test --locked

@@ -100,6 +100,9 @@ cargo test
 `NetMeter.exe --exit` closes a running instance (handy for upgrades). Launching it a
 second time opens the flyout of the running instance.
 
+GitHub runs the tests on every pull request (`.github/workflows/test.yml`). That workflow can only
+read the repository and doesn't get the signing key.
+
 ## Release
 
 1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
