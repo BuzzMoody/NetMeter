@@ -112,16 +112,18 @@ read the repository and doesn't get the signing key.
 
 1. On GitHub, open **Actions › Release › Run workflow** and pick what to raise:
    **Patch** (1.0.0 → 1.0.1), **Minor** (→ 1.1.0) or **Major** (→ 2.0.0).
-   **Keep current** releases the version as it stands. Under **What's new**, write a sentence or
-   two for the people who use NetMeter.
+   **Keep current** releases the version as it stands.
 2. Afterwards run `git pull`: the new version number was committed on GitHub.
 
-The workflow raises the version in `Cargo.toml` and `Cargo.lock`, runs the tests, builds and
-signs `NetMeter.exe`, commits the new version and publishes release `v<version>` from that commit.
+The workflow raises the version in `Cargo.toml` and `Cargo.lock`, writes the release notes, runs
+the tests, builds and signs `NetMeter.exe`, commits the new version and publishes release
+`v<version>` from that commit.
 If a test or the build fails, nothing is committed.
 
-Below your words, the release notes list the pull requests since the last release: **New** for the
-label `enhancement`, **Fixed** for `bug`. The label `internal` leaves one out.
+**The release notes** come from [`CHANGELOG.md`](../CHANGELOG.md). A pull request that changes
+something people will notice adds a line under **Next**, written for them and not for developers:
+say what's better, starting with a few words in bold. The release moves those lines to a section
+for its version. If there are none, the notes say "Small fixes and improvements".
 
 A published release is locked: its files can't be changed, and its version number can't be used
 again even if you delete it. You can still edit its notes.

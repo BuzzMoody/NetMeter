@@ -6,9 +6,6 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      notes:
-        description: What's new, in plain words (shown at the top of the release notes)
-        type: string
       version:
         description: Which part of the version to raise
         type: choice
@@ -87,6 +84,34 @@ jobs:
           "tag=v$new" >> $env:GITHUB_OUTPUT
           "$old -> $new"
 
+      # What CHANGELOG.md has under "Next" becomes this version's section, and the release notes.
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:TAG.TrimStart('v')
+          $title = "(?m)^## $([regex]::Escape($version))\n"
+          $file = Join-Path $PWD 'CHANGELOG.md'
+          $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+
+          # A deleted draft has left a section for this version. Its lines go back under "Next".
+          $text = $text -replace "$title\n*", ''
+          $text = [regex]::new('(?m)^## Next\n').Replace($text, "## Next`n`n## $version`n", 1)
+          $section = [regex]::new("$title((?s:.*?))(?=^## |\z)")
+          $notes = $section.Match($text).Groups[1].Value.Trim()
+          if (-not $notes) {
+            $notes = '- Small fixes and improvements.'
+            $text = $section.Replace($text, "## $version`n`n$notes`n`n", 1)
+          }
+          [IO.File]::WriteAllText($file, $text)
+
+          $last = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --limit 1 --json tagName --jq '.[].tagName'
+          if ($last) { $notes += "`n`n**Full list of changes**: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/compare/$last...$env:TAG" }
+          [IO.File]::WriteAllText("$PWD/notes.md", "$notes`n")
+          $notes
+
       - name: Install Rust
         run: |
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
@@ -118,14 +143,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           DRAFT: ${{ inputs.draft }}
-          NOTES: ${{ inputs.notes }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if (git status --porcelain -- Cargo.toml Cargo.lock) {
+          if (git status --porcelain -- Cargo.toml Cargo.lock CHANGELOG.md) {
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "Release $env:TAG" -- Cargo.toml Cargo.lock
+            git commit -m "Release $env:TAG" -- Cargo.toml Cargo.lock CHANGELOG.md
             # Refused if the branch has moved on since this run started.
             git push "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" "HEAD:$env:GITHUB_REF"
           }
-          gh release create $env:TAG NetMeter.exe update.txt --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "NetMeter $env:TAG" --notes "$env:NOTES" --generate-notes --draft=$env:DRAFT
+          gh release create $env:TAG NetMeter.exe update.txt --repo $env:GITHUB_REPOSITORY --target (git rev-parse HEAD) --title "NetMeter $env:TAG" --notes-file notes.md --draft=$env:DRAFT
