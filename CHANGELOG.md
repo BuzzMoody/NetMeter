@@ -5,6 +5,8 @@
 
 ## Next
 
+- **Suggest a feature.** If there's something you'd like NetMeter to do, a [short form](https://github.com/BuzzMoody/NetMeter/issues/new?template=suggestion.yml) lets you ask for it.
+
 ## 1.1.2
 
 - **NetMeter is open source.** Anyone can use, change and share it under the MIT licence.
