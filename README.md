@@ -104,6 +104,7 @@ account for this and for reporting a problem.
 ## For developers
 
 NetMeter is written in Rust. [How it works, how to build it and how to release it](docs/development.md).
+Want to help? Read [Contributing to NetMeter](CONTRIBUTING.md).
 
 It's open source under the [MIT licence](LICENSE): use, change and share it as you like, as long as
 you keep the copyright notice.
