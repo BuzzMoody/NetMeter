@@ -1,0 +1,28 @@
+name: Suggest a feature
+description: Something you'd like NetMeter to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Has someone [already suggested it](https://github.com/BuzzMoody/NetMeter/issues?q=is%3Aissue%20label%3Aenhancement%20sort%3Areactions-%2B1-desc)? Add a 👍 there instead, so the most wanted ideas rise to the top.
+
+        This page is public, so leave out anything private, such as your name or network name.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like NetMeter to do?
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: How would it help you?
+      description: Say when you'd use it, and what you do now instead.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: For example, a sketch, or a screenshot of another app that does this. You can paste pictures here.

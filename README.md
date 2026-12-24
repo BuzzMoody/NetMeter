@@ -1,17 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="80" alt="">
-
-# NetMeter
-
-**See your internet speed right in the Windows 11 taskbar.**
+<img src="docs/images/header.png" alt="NetMeter: see your internet speed right in the Windows 11 taskbar">
 
 [**Download for Windows 11**](https://github.com/BuzzMoody/NetMeter/releases/latest/download/NetMeter.exe) · [Website and live demo](https://buzzmoody.au/netmeter/)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/taskbar-dark.png">
-  <img src="docs/images/taskbar-light.png" width="320" alt="NetMeter in the taskbar, showing the current download and upload speed">
-</picture>
 
 </div>
 
@@ -106,9 +97,14 @@ whether to keep your usage history and settings.
 **Something isn't working?**<br>
 [Report a problem](https://github.com/BuzzMoody/NetMeter/issues/new?template=problem.yml) and say what you saw.
 
+**Have an idea for NetMeter?**<br>
+[Suggest a feature](https://github.com/BuzzMoody/NetMeter/issues/new?template=suggestion.yml). You need a free GitHub
+account for this and for reporting a problem.
+
 ## For developers
 
 NetMeter is written in Rust. [How it works, how to build it and how to release it](docs/development.md).
+Want to help? Read [Contributing to NetMeter](CONTRIBUTING.md).
 
 It's open source under the [MIT licence](LICENSE): use, change and share it as you like, as long as
 you keep the copyright notice.
