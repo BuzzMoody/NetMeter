@@ -69,6 +69,9 @@ Right-click the meter, or choose `⋯` in the panel, to:
 > [!NOTE]
 > Windows may warn you the first time, because the program isn't code-signed.
 > Choose **More info**, then **Run anyway**.
+>
+> If nothing happens when you open it, right-click the downloaded file and choose **Properties**.
+> On the **General** tab, tick **Unblock** and choose **OK**, then open the file again.
 
 ## Questions
 
