@@ -1,6 +1,6 @@
 [package]
 name = "netmeter"
-version = "1.1.2"
+version = "1.1.3"
 edition = "2021"
 license = "MIT"
 description = "A tiny, theme-aware network speed meter that lives inside the Windows 11 taskbar"
