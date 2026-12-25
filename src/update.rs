@@ -21,7 +21,7 @@ use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
-use crate::dialog::{self, Tone};
+use crate::dialog::{self, Button, Glyph};
 use crate::disk;
 use crate::history::Totals;
 use crate::installed;
@@ -32,7 +32,6 @@ const RELEASES: &str = "/BuzzMoody/NetMeter/releases";
 /// The public half of the key that signs releases: X then Y of a P-256 point, in hex.
 const KEY: &str = include_str!("update-key.txt");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const TITLE: PCWSTR = w!("Update NetMeter");
 
 const FIRST_CHECK: Duration = Duration::from_secs(120);
 const EVERY: Duration = Duration::from_secs(24 * 3600);
@@ -156,30 +155,32 @@ pub fn session() -> Totals {
 /// `--update`: what the second copy does. It prints the version it put in place, if any,
 /// then "now" if the user wants it straight away. `ask`: show the outcome.
 pub fn run(ask: bool) {
-    let say = |heading: &str, text: &str| {
-        if ask {
-            dialog::ask(TITLE, heading, text, &[(w!("OK"), Tone::Accent)]);
-        }
-    };
     let skip = if ask { String::new() } else { Settings::load().skip };
-    match find(&skip) {
-        Ok(Some(version)) => {
-            let now = ask
-                && dialog::ask(
-                    TITLE,
-                    &format!("NetMeter {version} is ready"),
-                    "Restart NetMeter to use it? It only takes a moment.",
-                    &[(w!("Restart now"), Tone::Accent), (w!("Later"), Tone::Plain)],
-                ) == Some(0);
-            println!("{version}{}", if now { " now" } else { "" });
-        }
-        Ok(None) => {
-            say("You're up to date", &format!("NetMeter {VERSION} is the latest version."));
-        }
-        Err(e) => {
-            crate::app::log(&format!("update failed: {e}"));
-            say("NetMeter couldn't update", e.said());
-            std::process::exit(1);
+    loop {
+        match find(&skip) {
+            Ok(Some(version)) => {
+                let now = ask
+                    && dialog::ask(
+                        Glyph::Logo,
+                        &format!("NetMeter {version} is ready"),
+                        "Restart to use it. It only takes a moment.",
+                        &[Button::Main("Restart now"), Button::Plain("Later")],
+                    ) == Some(0);
+                println!("{version}{}", if now { " now" } else { "" });
+                return;
+            }
+            Ok(None) => {
+                if ask {
+                    dialog::ask(Glyph::Tick, "You're up to date", &format!("NetMeter {VERSION} is the latest version."), &[]);
+                }
+                return;
+            }
+            Err(e) => {
+                crate::app::log(&format!("update failed: {e}"));
+                if !ask || dialog::ask(Glyph::Caution, "NetMeter couldn't update", e.said(), &[Button::Main("Try again")]).is_none() {
+                    std::process::exit(1);
+                }
+            }
         }
     }
 }

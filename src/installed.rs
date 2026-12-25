@@ -16,7 +16,7 @@ use windows::core::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 
-use crate::dialog::{self, Tone};
+use crate::dialog::{self, Button, Glyph};
 use crate::disk;
 use crate::settings::{self, set_string, Settings};
 use crate::shortcut;
@@ -25,7 +25,6 @@ use crate::update::number;
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetMeter");
 /// The project page.
 pub const REPO: &str = "https://github.com/BuzzMoody/NetMeter";
-const TITLE: PCWSTR = w!("Uninstall NetMeter");
 
 /// Where the installed exe lives. The data folder is next to it in AppData\Local.
 fn home() -> Option<PathBuf> {
@@ -58,9 +57,10 @@ pub fn install(close: impl Fn() -> bool) -> bool {
     }
     let Some(home) = home() else { return false };
     if !home.exists() || number(&listed_version()) < number(env!("CARGO_PKG_VERSION")) {
-        if !close() {
-            still_running(w!("Install NetMeter"));
-            return true;
+        while !close() {
+            if !try_again() {
+                return true;
+            }
         }
         if let Err(e) = copy_to(&home) {
             // Still useful from here.
@@ -121,8 +121,9 @@ fn listed_version() -> String {
     String::from_utf16_lossy(&buf).trim_end_matches('\0').into()
 }
 
-fn still_running(title: PCWSTR) {
-    dialog::ask(title, "NetMeter is still running", "Close it, then try again.", &[(w!("OK"), Tone::Plain)]);
+/// Says that NetMeter is still running. True to try closing it once more.
+fn try_again() -> bool {
+    dialog::ask(Glyph::Caution, "NetMeter is still running", "Close it, then try again.", &[Button::Main("Try again")]).is_some()
 }
 
 /// Lists this exe as installed, at its current place and version.
@@ -153,10 +154,13 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
     let mut keep = true;
     if !quiet {
         let answer = dialog::ask(
-            TITLE,
+            Glyph::None,
             "Uninstall NetMeter?",
-            "Keep your usage history and settings for next time?",
-            &[(w!("Keep history"), Tone::Accent), (w!("Delete history"), Tone::Danger), (w!("Cancel"), Tone::Plain)],
+            "Keep your usage history and settings?",
+            &[
+                Button::Keep("Uninstall and keep history", "It'll be there if you install NetMeter again"),
+                Button::Delete("Uninstall and delete history", "This can't be undone"),
+            ],
         );
         match answer {
             Some(0) => {}
@@ -164,11 +168,10 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
             _ => return,
         }
     }
-    if !close() {
-        if !quiet {
-            still_running(TITLE);
+    while !close() {
+        if quiet || !try_again() {
+            return;
         }
-        return;
     }
     tidy();
     settings::forget_autostart();

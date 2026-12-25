@@ -5,6 +5,7 @@
 //!   app      — owns all state, runs the message loop and the frame clock
 //!   meter    — the two-line readout, a layered child window of `Shell_TrayWnd`
 //!   flyout   — the click-to-open panel with live chart and totals
+//!   popup    — where the panel and the dialogs open, and the blur behind them
 //!   net      — samples interface counters via GetIfTable2
 //!   history  — 1-second / 1-minute / 15-minute ring buffers, persisted to disk
 //!   disk     — saves files safely, in the background
@@ -15,7 +16,7 @@
 //!   shortcut — the Start menu entry, which also makes the app searchable
 //!   installed — installing itself, the Installed apps entry and uninstalling
 //!   update   — finds, checks and installs new versions
-//!   dialog   — questions and messages, in the panel's colours
+//!   dialog   — questions and messages, on a small card that looks like the panel
 //!   menu     — native (dark-mode aware) context menu
 //!   system32 — loads Windows' DLLs from System32, never from next to the exe
 #![windows_subsystem = "windows"]
@@ -34,6 +35,7 @@ mod installed;
 mod menu;
 mod meter;
 mod net;
+mod popup;
 mod settings;
 mod shortcut;
 mod system32;

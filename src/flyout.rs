@@ -23,8 +23,6 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::ID2D1GeometrySink;
-use windows::Win32::Graphics::Dwm::*;
-use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -36,6 +34,7 @@ use crate::fmt::{self, Units};
 use crate::gfx::{display, font, pt, screen_lightness, Align, Canvas, Gfx, Surface, REGULAR, SEMIBOLD};
 use crate::history::{Totals, View};
 use crate::meter::WM_MOUSELEAVE;
+use crate::popup;
 use crate::theme::{Color, Theme};
 
 pub const CLASS: PCWSTR = w!("NetMeter.Flyout");
@@ -258,13 +257,8 @@ impl Flyout {
         if blur {
             unsafe {
                 let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
-                // Frame over the whole client area → our transparent pixels show the backdrop.
-                let _ = DwmExtendFrameIntoClientArea(hwnd, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
-                let backdrop = DWMSBT_TRANSIENTWINDOW;
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop as *const _ as *const _, 4);
-                let corners = DWMWCP_ROUND;
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const _ as *const _, 4);
             }
+            popup::frame(hwnd, true);
         }
         let now = Instant::now();
         let range = range.min(N_RANGES - 1);
@@ -332,10 +326,7 @@ impl Flyout {
     /// Tint of the acrylic (and the border/shadow) follows light/dark mode.
     pub fn set_dark(&self, dark: bool) {
         if self.blur {
-            let v: BOOL = dark.into();
-            unsafe {
-                let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const _ as *const _, 4);
-            }
+            popup::set_dark(self.hwnd, dark);
         }
     }
 
@@ -392,12 +383,9 @@ impl Flyout {
             }
         }
         let s = scale;
-        let gap = (12.0 * s) as i32;
         let (pw, ph) = ((W * s) as i32, (H * s) as i32);
-        let cx = (anchor.left + anchor.right) / 2;
-        let px = (cx - pw / 2).clamp(mon.left + gap, (mon.right - gap - pw).max(mon.left + gap));
-        self.upward = tb.top > (mon.top + mon.bottom) / 2;
-        let py = if self.upward { tb.top - gap - ph } else { tb.bottom + gap };
+        let ((px, py), upward) = popup::place(anchor, tb, mon, (popup::GAP * s) as i32, (pw, ph));
+        self.upward = upward;
         self.pos = (px - (m * s) as i32, py - (m * s) as i32);
 
         let now = Instant::now();
@@ -414,7 +402,7 @@ impl Flyout {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
                     if let Some(l) = screen_lightness(px, py, pw, ph) {
-                        let _ = tx.send(backdrop_tint(l));
+                        let _ = tx.send(popup::tint_strength(l));
                     }
                 });
                 self.tint_rx = Some(rx);
@@ -815,13 +803,8 @@ impl Flyout {
                 c.fill_rr(m, m, W, H, R, th.panel);
                 c.stroke_rr(m + px1 / 2.0, m + px1 / 2.0, W - px1, H - px1, R, th.border, px1);
             }
-            // Blurred: DWM supplies the acrylic, corners, border and shadow. Its luminosity
-            // layer pulls everything towards a fixed mid-tone, which lifts dark content to
-            // a flat grey; our tint pushes it back towards the theme's base colour.
             if self.blur && self.tint > 0.0 {
-                let base = if th.dark { Color::hex(0x1C1C1C) } else { Color::hex(0xF3F3F3) };
-                let strength = if th.dark { 0.42 } else { 0.55 };
-                c.fill_rect(0.0, 0.0, W, H, base.a(strength * self.tint));
+                c.fill_rect(0.0, 0.0, W, H, popup::tint(th).a(self.tint));
             }
 
             let x0 = m + P;
@@ -1116,13 +1099,6 @@ impl Drop for Flyout {
             let _ = DestroyWindow(self.hwnd);
         }
     }
-}
-
-/// How much tint a backdrop of lightness `l` (L*, 0..1) needs: none over light content
-/// (the acrylic already looks right there), rising smoothly to full over dark content.
-fn backdrop_tint(l: f32) -> f32 {
-    let t = ((0.62 - l) / 0.45).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Monotone cubic (Fritsch–Carlson) curve through the points: smooth, but never

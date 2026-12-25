@@ -19,7 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
@@ -36,6 +35,7 @@ use crate::installed;
 use crate::menu::{self, Cmd};
 use crate::meter::{self, Meter};
 use crate::net::Sampler;
+use crate::popup;
 use crate::settings::{self, Settings};
 use crate::shortcut;
 use crate::theme::{self, Theme};
@@ -692,14 +692,8 @@ impl App {
         }
         self.refresh_stats();
         let Some(m) = &self.meter else { return };
-        unsafe {
-            let mut tb = RECT::default();
-            let _ = GetWindowRect(m.taskbar, &mut tb);
-            let mon = MonitorFromWindow(m.taskbar, MONITOR_DEFAULTTONEAREST);
-            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(mon, &mut mi);
-            self.fly.open(&self.g, m.screen_rect(), tb, mi.rcMonitor, m.scale);
-        }
+        let (tb, mon) = popup::surroundings(m.taskbar);
+        self.fly.open(&self.g, m.screen_rect(), tb, mon, m.scale);
     }
 
     /// Blurred vs solid is a window-creation-time choice: swap in a new flyout window
