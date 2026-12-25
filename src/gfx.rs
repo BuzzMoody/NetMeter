@@ -447,6 +447,10 @@ impl Canvas<'_> {
         unsafe { self.rt.DrawGeometry(geo, self.b(c), sw, &self.g.round) }
     }
 
+    pub fn fill_geo(&self, geo: &ID2D1PathGeometry, c: Color) {
+        unsafe { self.rt.FillGeometry(geo, self.b(c), None) }
+    }
+
     /// The GitHub mark, `size` wide and high.
     pub fn github(&self, x: f32, y: f32, size: f32, c: Color) {
         let at = |px: f32, py: f32| pt(x + px * size / 16.0, y + py * size / 16.0);
@@ -457,7 +461,7 @@ impl Canvas<'_> {
             }
             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         }) {
-            unsafe { self.rt.FillGeometry(&geo, self.b(c), None) }
+            self.fill_geo(&geo, c);
         }
     }
 

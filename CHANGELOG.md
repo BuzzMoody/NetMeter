@@ -5,6 +5,7 @@
 
 ## Next
 
+- **Messages that match.** Uninstalling and checking for updates now show a small blurred card above the meter, like the rest of NetMeter. If something goes wrong, you can try again right there.
 - **Suggest a feature.** If there's something you'd like NetMeter to do, a [short form](https://github.com/BuzzMoody/NetMeter/issues/new?template=suggestion.yml) lets you ask for it.
 
 ## 1.1.2

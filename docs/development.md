@@ -148,6 +148,7 @@ Everything is in `src`.
 | `app.rs` | state, event queue, message loop + frame clock (only runs as fast as what is moving needs) |
 | `meter.rs` | the taskbar child window |
 | `flyout.rs` | popup panel (DWM acrylic or self-drawn), chart + selection, ranges, table, tooltips |
+| `popup.rs` | where the panel and the dialogs open, and the blur behind them |
 | `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
 | `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
 | `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
@@ -159,6 +160,6 @@ Everything is in `src`.
 | `system32.rs` | loads Windows' DLLs from System32, never from next to the exe |
 | `settings.rs` | config file + autostart |
 | `shortcut.rs` | the Start menu shortcut |
-| `dialog.rs` | questions and messages, in the panel's colours |
+| `dialog.rs` | questions and messages, on a small card that looks like the panel |
 | `installed.rs` | installing itself, the Installed apps entry, uninstalling |
 | `update.rs` | finding, checking and installing new versions |

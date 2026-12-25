@@ -70,6 +70,7 @@ functions! {
     }
     "dwmapi.dll" {
         fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const MARGINS) -> HRESULT;
+        fn DwmFlush() -> HRESULT;
         fn DwmGetCompositionTimingInfo(hwnd: HWND, info: *mut DWM_TIMING_INFO) -> HRESULT;
         fn DwmSetWindowAttribute(hwnd: HWND, attribute: u32, value: *const c_void, size: u32) -> HRESULT;
     }
@@ -79,9 +80,6 @@ functions! {
     "iphlpapi.dll" {
         fn FreeMibTable(table: *const c_void);
         fn GetIfTable2(table: *mut *mut MIB_IF_TABLE2) -> WIN32_ERROR;
-    }
-    "uxtheme.dll" {
-        fn SetWindowTheme(hwnd: HWND, app: PCWSTR, ids: PCWSTR) -> HRESULT;
     }
     "winhttp.dll" {
         fn WinHttpCloseHandle(handle: *mut c_void) -> BOOL;
