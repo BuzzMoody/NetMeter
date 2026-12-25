@@ -5,6 +5,8 @@
 
 ## Next
 
+## 1.2.0
+
 - **See last month's total.** The panel now shows how much you used last month, below this month.
 - **Left and right taskbars.** NetMeter now fits a taskbar on any edge of the screen, and Windows' small taskbar size too.
 - **Put the meter where you like.** Hold Ctrl+Shift and drag it along the taskbar. Double-click it with both keys held to put it back.
