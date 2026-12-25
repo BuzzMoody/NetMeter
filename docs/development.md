@@ -10,12 +10,17 @@ private memory.
 It uses about 1 % of one core in the taskbar and 2–3 % while the panel is open. The
 1-minute chart uses more, as shown below.
 
-- **Taskbar:** two-line ↓/↑ readout that glides between values. Arrows brighten with
-  activity. Hover/pressed states match native taskbar buttons. Follows light/dark mode
-  and your accent colour live.
+- **Taskbar:** two-line ↓/↑ readout that glides between values, or just updates once a second
+  while nobody can see it (behind a full-screen app, say). Arrows brighten with activity.
+  Hover/pressed states match native taskbar buttons. Follows light/dark mode and your accent
+  colour live. On a taskbar at the side, each unit goes under its number, unless the taskbar
+  is wide enough for whole lines; on a small one, the lines move closer together.
+- **Ctrl+Shift+drag** moves the meter along the taskbar. Ctrl+Shift+double-click puts it back.
+- **Animations** stop when Windows' "Animation effects" are off. The 1-minute chart then moves
+  once a second.
 - **Click:** flyout with live speeds, a chart (1 min / 1 hour / 24 hours / 7 days /
-  this month) and totals for this session, today, the last 24 hours,
-  the last 7 days and this month, plus the peak for the chart's range.
+  this month) and totals for this session, today, the last 24 hours, the last 7 days,
+  this month and last month, plus the peak for the chart's range.
   - **The 1-minute chart scrolls all the time.** The others are made of finished minutes:
     once a minute they glide to the new data, and in between they are completely still.
   - **Chart frame rate** (in the menu) sets how smoothly it moves. Share of one core with
@@ -74,17 +79,26 @@ this is the only real "in the taskbar" option). Being a child means it is hidden
 covered and moved with the taskbar itself — full-screen apps cover it just like the
 clock and it can never intercept their clicks. It positions itself against
 `TrayNotifyWnd` and follows it when tray icons change; if Explorer restarts it
-re-attaches automatically (`TaskbarCreated`).
+re-attaches automatically (`TaskbarCreated`). A taskbar that is taller than it is wide is at
+the side: the meter then sits above the tray and the panel opens beside the taskbar.
+After a move between a side and the top or bottom, Windows can report the old size of the tray, so
+UI Automation is asked once where its icons really start (`src/tray.rs`).
+
+## Reading the counters
+
+Once a second, `GetIfEntry2` reads only the adapters in use. The whole list (`GetIfTable2`) is
+read when Windows announces a change, when no adapter is in use, and every five seconds in case
+an announcement was missed.
 
 ## Files
 
 | What | Where |
 |---|---|
 | Settings | `%LOCALAPPDATA%\NetMeter\settings.ini` |
-| History | `%LOCALAPPDATA%\NetMeter\history.bin` (per minute for 24 h, per 15 min for 32 days; up to ~140 KB) |
+| History | `%LOCALAPPDATA%\NetMeter\history.bin` (per minute for 24 h, per 15 min for 32 days, per day for 400 days; up to ~160 KB) |
 
 `settings.ini` keys: `units=bytes|bits`, `interface=auto|<LUID>`, `range=0…4`,
-`offset=<DIPs>` (extra gap left of the tray, for crowded taskbars), `blur=on|off`,
+`offset=<DIPs>` (how far the meter has been moved from the tray), `blur=on|off`,
 `fps=30|60|120|display` (chart frame rate), `updates=on|off`,
 `skip=<version>` (an update that didn't start here),
 `startmenu=added` (the Start menu shortcut was added; remove the line to add it again).
@@ -151,7 +165,7 @@ Everything is in `src`.
 | `popup.rs` | where the panel and the dialogs open, and the blur behind them |
 | `net.rs` | `GetIfTable2` sampling, automatic adapter selection |
 | `curve.rs` | the chart's points and the window onto them: scrolling, gliding to new data |
-| `history.rs` | 1 s / 1 min / 15 min ring buffers, span totals and peaks, persistence |
+| `history.rs` | 1 s / 1 min / 15 min / 1 day ring buffers, span totals and peaks, persistence |
 | `disk.rs` | saving files so that a power cut can't lose them, in the background |
 | `clock.rs` | local midnight / month start, locale date and time formatting |
 | `gfx.rs` | D2D/DWrite into DIBs, shown via layered windows or blitted over acrylic |

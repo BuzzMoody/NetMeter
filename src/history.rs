@@ -1,26 +1,30 @@
-//! Traffic history, at three resolutions:
+//! Traffic history, at four resolutions:
 //!
 //! * `secs`     — the last ~minute of 1-second rates (memory only; the live chart)
 //! * `mins`     — 1440 per-minute slots = 24 hours
 //! * `quarters` — 3072 quarter-hour slots = 32 days (7-day and calendar-month views)
+//! * `days`     — 400 local calendar days, for months that are over
 //!
 //! Every slot keeps byte counts, the peak 1-second rates seen inside it and how many
 //! seconds of it were measured, so totals, peaks *and* averages can be answered for any
 //! span, whether or not the PC was on throughout. Quarter-hours line up with local midnight
 //! in every time zone (all UTC offsets are multiples of 15 minutes), so "Today" and
-//! "This month" are exact. Minutes and quarters are persisted to `history.bin`.
+//! "This month" are exact. All but the seconds are persisted to `history.bin`.
 
 use std::collections::VecDeque;
 use std::fs;
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::Path;
 
+use crate::clock;
 use crate::disk;
 use crate::net::Sample;
 
 const N: usize = 1440;
 const Q: u32 = 15; // minutes per quarter slot
 const QN: usize = 32 * 96;
+const DN: usize = 400;
 pub const SECS: usize = 62; // 60 visible + 2 for smooth scrolling
 const MAGIC_V1: &[u8; 4] = b"NMH1";
 const MAGIC_V2: &[u8; 4] = b"NMH2";
@@ -33,7 +37,7 @@ const MAX_GAP: f64 = 60.0;
 
 #[derive(Clone, Copy, Default)]
 struct Slot {
-    t: u32, // unix minute (mins) or unix quarter-hour (quarters)
+    t: u32, // unix minute (mins), unix quarter-hour (quarters) or `clock::day` (days)
     dn: u64,
     up: u64,
     pd: f32,
@@ -66,6 +70,7 @@ fn put(ring: &mut [Slot], s: Slot) {
 pub struct History {
     mins: Vec<Slot>,
     quarters: Vec<Slot>,
+    days: Vec<Slot>,
     pub secs: VecDeque<(f32, f32)>,
     /// Unix time of the newest entry in `secs`.
     pub secs_t: f64,
@@ -113,6 +118,7 @@ impl History {
         Self {
             mins: vec![Slot::default(); N],
             quarters: vec![Slot::default(); QN],
+            days: vec![Slot::default(); DN],
             secs: std::iter::repeat((0.0, 0.0)).take(SECS).collect(),
             secs_t: 0.0,
             session: Totals::default(),
@@ -127,6 +133,7 @@ impl History {
         let slot = Slot { t: now_min, dn: s.dn_bytes, up: s.up_bytes, pd, pu, secs };
         put(&mut self.mins, slot);
         put(&mut self.quarters, Slot { t: now_min / Q, ..slot });
+        put(&mut self.days, Slot { t: clock::day(now_min as u64 * 60), ..slot });
         self.session.take(&slot);
 
         // One chart point per second covered: after a late sample, or hours of sleep, the
@@ -168,6 +175,18 @@ impl History {
         }
         for m in split..to {
             if let Some(s) = self.min(m) {
+                t.take(s);
+            }
+        }
+        t
+    }
+
+    /// Totals for whole local days, numbered as in `clock::day`.
+    pub fn days(&self, days: Range<u32>) -> Totals {
+        let mut t = Totals::default();
+        for d in days {
+            let s = &self.days[d as usize % DN];
+            if s.t == d {
                 t.take(s);
             }
         }
@@ -253,9 +272,9 @@ impl History {
                 return; // still can't see what we would be overwriting
             }
         }
-        let mut buf = Vec::with_capacity(12 + (N + QN) * REC);
+        let mut buf = Vec::with_capacity(16 + (N + QN + DN) * REC);
         buf.extend_from_slice(MAGIC);
-        for ring in [&self.mins, &self.quarters] {
+        for ring in [&self.mins, &self.quarters, &self.days] {
             let live: Vec<&Slot> = ring.iter().filter(|s| s.t != 0).collect();
             buf.extend_from_slice(&(live.len() as u32).to_le_bytes());
             for s in live {
@@ -282,8 +301,8 @@ impl History {
     pub fn merge_file(&mut self, path: &Path) {
         match fs::read(path) {
             Ok(data) => {
-                if let Some((mins, quarters)) = parse(&data) {
-                    for (ring, slots) in [(&mut self.mins, mins), (&mut self.quarters, quarters)] {
+                if let Some([mins, quarters, days]) = parse(&data) {
+                    for (ring, slots) in [(&mut self.mins, mins), (&mut self.quarters, quarters), (&mut self.days, days)] {
                         for s in slots.into_iter().filter(|s| s.t != 0) {
                             let cur = ring[s.t as usize % ring.len()].t;
                             if cur == 0 || cur == s.t {
@@ -302,8 +321,8 @@ impl History {
     }
 }
 
-/// Decodes any version of the file into its minute and quarter-hour slots.
-fn parse(data: &[u8]) -> Option<(Vec<Slot>, Vec<Slot>)> {
+/// Decodes any version of the file into its minute, quarter-hour and day slots.
+fn parse(data: &[u8]) -> Option<[Vec<Slot>; 3]> {
     let (mut p, rec) = match data.get(..4)? {
         m if m == MAGIC => (4, REC),
         m if m == MAGIC_V2 => (8, REC_OLD), // magic, then a "recording since" minute
@@ -348,7 +367,16 @@ fn parse(data: &[u8]) -> Option<(Vec<Slot>, Vec<Slot>)> {
             q.secs = 60.0 * if q.t * Q >= first && n > 0 { n } else { Q } as f32;
         }
     }
-    Some((mins, quarters))
+    // Up to 1.1.3 there were no days: build them from the quarters. Those versions ignore
+    // the days if they come across them.
+    let mut days = if rec == REC { ring() } else { Vec::new() };
+    if days.is_empty() {
+        days = vec![Slot::default(); DN];
+        for s in quarters.iter().filter(|s| s.t != 0) {
+            put(&mut days, Slot { t: clock::day((s.t * Q) as u64 * 60), ..*s });
+        }
+    }
+    Some([mins, quarters, days])
 }
 
 #[cfg(test)]
@@ -496,6 +524,46 @@ mod tests {
         let kept = p.with_file_name(format!("history-unreadable-{NOW}.bin"));
         assert_eq!(fs::read(kept).unwrap(), b"something else");
         assert_eq!(History::load(&p, NOW).totals(NOW, NOW + 1).dn, MB);
+        let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn a_month_that_is_over_keeps_its_total() {
+        let p = file("months");
+        let last = clock::last_month(NOW as u64 * 60);
+        let start = (clock::month_start(NOW as u64 * 60) / 60) as u32;
+        let mut h = History::new();
+        fill(&mut h, start - 3000, start + 100);
+        assert_eq!(h.days(last.clone()).dn, 3000 * MB);
+        assert_eq!(h.days(last.end..last.end + 1).dn, 101 * MB);
+        // Long after the quarter-hours are gone, and across a restart.
+        for later in [40 * 1440, 80 * 1440] {
+            h.add((start + later) as f64 * 60.0, start + later, &sample(MB, 1.0));
+            h.save(&p);
+            disk::finish();
+            h = History::load(&p, start + later);
+            assert_eq!(h.days(last.clone()).dn, 3000 * MB);
+        }
+        let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn days_are_made_from_an_older_file() {
+        let p = file("days");
+        let mut h = History::new();
+        fill(&mut h, NOW - 9000, NOW);
+        h.save(&p);
+        disk::finish();
+        // Version 1.1.3 wrote the same file, but without the days at the end.
+        let mut data = fs::read(&p).unwrap();
+        data.truncate(data.len() - 4 - h.days.iter().filter(|s| s.t != 0).count() * REC);
+        fs::write(&p, data).unwrap();
+        let old = History::load(&p, NOW);
+        let today = clock::day(NOW as u64 * 60);
+        for d in today - 7..=today {
+            let (a, b) = (h.days(d..d + 1), old.days(d..d + 1));
+            assert_eq!((a.dn, a.secs, a.peak_dn), (b.dn, b.secs, b.peak_dn), "{} days ago", today - d);
+        }
         let _ = fs::remove_dir_all(p.parent().unwrap());
     }
 

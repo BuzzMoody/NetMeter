@@ -14,8 +14,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::{D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE};
 use windows::Win32::Graphics::DirectWrite::DWRITE_FACTORY_TYPE;
 use windows::Win32::Graphics::Dwm::DWM_TIMING_INFO;
-use windows::Win32::NetworkManagement::IpHelper::MIB_IF_TABLE2;
+use windows::Win32::NetworkManagement::IpHelper::{MIB_IF_ROW2, MIB_IF_TABLE2, PIPINTERFACE_CHANGE_CALLBACK};
 use windows::Win32::Networking::WinHttp::{WINHTTP_ACCESS_TYPE, WINHTTP_OPEN_REQUEST_FLAGS};
+use windows::Win32::Networking::WinSock::ADDRESS_FAMILY;
 use windows::Win32::Security::Cryptography::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::MARGINS;
@@ -79,7 +80,9 @@ functions! {
     }
     "iphlpapi.dll" {
         fn FreeMibTable(table: *const c_void);
+        fn GetIfEntry2(row: *mut MIB_IF_ROW2) -> WIN32_ERROR;
         fn GetIfTable2(table: *mut *mut MIB_IF_TABLE2) -> WIN32_ERROR;
+        fn NotifyIpInterfaceChange(family: ADDRESS_FAMILY, callback: PIPINTERFACE_CHANGE_CALLBACK, context: *const c_void, first: BOOLEAN, handle: *mut HANDLE) -> WIN32_ERROR;
     }
     "winhttp.dll" {
         fn WinHttpCloseHandle(handle: *mut c_void) -> BOOL;

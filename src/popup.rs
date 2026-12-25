@@ -48,12 +48,26 @@ pub fn surroundings(taskbar: HWND) -> (RECT, RECT) {
     }
 }
 
-/// Where a window of `size` goes: centred on `anchor`, `gap` away from the taskbar and the
-/// edges of the screen. Also returns whether that is above the taskbar.
-pub fn place(anchor: RECT, tb: RECT, mon: RECT, gap: i32, (w, h): (i32, i32)) -> ((i32, i32), bool) {
-    let x = ((anchor.left + anchor.right - w) / 2).clamp(mon.left + gap, (mon.right - gap - w).max(mon.left + gap));
-    let above = tb.top > (mon.top + mon.bottom) / 2;
-    ((x, if above { tb.top - gap - h } else { tb.bottom + gap }), above)
+/// Where a window of `size` goes: beside the taskbar and centred on `anchor`, `gap` away
+/// from the taskbar and the edges of the screen. Also returns the direction the taskbar is
+/// in, which the window slides out from.
+pub fn place(anchor: RECT, tb: RECT, mon: RECT, gap: i32, (w, h): (i32, i32)) -> ((i32, i32), (i32, i32)) {
+    // Never past the left or top edge, even on a screen that is too small.
+    let within = |at: i32, low: i32, high: i32| at.min(high - gap).max(low + gap);
+    if tb.bottom - tb.top > tb.right - tb.left {
+        let y = within((anchor.top + anchor.bottom - h) / 2, mon.top, mon.bottom - h);
+        return if tb.left + tb.right > mon.left + mon.right {
+            ((tb.left - gap - w, y), (1, 0))
+        } else {
+            ((tb.right + gap, y), (-1, 0))
+        };
+    }
+    let x = within((anchor.left + anchor.right - w) / 2, mon.left, mon.right - w);
+    if tb.top > (mon.top + mon.bottom) / 2 {
+        ((x, tb.top - gap - h), (0, 1))
+    } else {
+        ((x, tb.bottom + gap), (0, -1))
+    }
 }
 
 /// Our own tint over the acrylic, at full strength. The acrylic's luminosity layer pulls
@@ -81,14 +95,32 @@ mod tests {
     fn opens_from_the_meter_and_stays_on_screen() {
         let at = |left| RECT { left, right: left + 90, ..TB };
         // Centred on the meter, unless that reaches past an edge.
-        assert_eq!(place(at(1000), TB, MON, 12, (360, 200)), ((865, 820), true));
-        assert_eq!(place(at(1800), TB, MON, 12, (360, 200)), ((1548, 820), true));
-        assert_eq!(place(at(0), TB, MON, 12, (360, 200)), ((12, 820), true));
+        assert_eq!(place(at(1000), TB, MON, 12, (360, 200)), ((865, 820), (0, 1)));
+        assert_eq!(place(at(1800), TB, MON, 12, (360, 200)), ((1548, 820), (0, 1)));
+        assert_eq!(place(at(0), TB, MON, 12, (360, 200)), ((12, 820), (0, 1)));
         // A taskbar at the top.
         let top = RECT { top: 0, bottom: 48, ..TB };
-        assert_eq!(place(at(1000), top, MON, 12, (360, 200)), ((865, 60), false));
+        assert_eq!(place(at(1000), top, MON, 12, (360, 200)), ((865, 60), (0, -1)));
         // A screen left of the main one.
         let left = RECT { left: -1920, right: 0, ..MON };
-        assert_eq!(place(at(-200), RECT { left: -1920, right: 0, ..TB }, left, 12, (360, 200)), ((-372, 820), true));
+        assert_eq!(place(at(-200), RECT { left: -1920, right: 0, ..TB }, left, 12, (360, 200)), ((-372, 820), (0, 1)));
+    }
+
+    #[test]
+    fn opens_beside_a_taskbar_at_the_side() {
+        let left = RECT { left: 0, top: 0, right: 48, bottom: 1080 };
+        let right = RECT { left: 1872, right: 1920, ..left };
+        let at = |bar, top| RECT { top, bottom: top + 74, ..bar };
+        assert_eq!(place(at(left, 500), left, MON, 12, (360, 200)), ((60, 437), (-1, 0)));
+        assert_eq!(place(at(right, 500), right, MON, 12, (360, 200)), ((1500, 437), (1, 0)));
+        // The meter is near the bottom, and the panel is taller than what's left below it.
+        assert_eq!(place(at(left, 860), left, MON, 12, (360, 534)), ((60, 534), (-1, 0)));
+        assert_eq!(place(at(left, 0), left, MON, 12, (360, 200)), ((60, 12), (-1, 0)));
+        // Taller than the screen: the top stays reachable.
+        assert_eq!(place(at(left, 860), left, MON, 12, (360, 1200)).0, (60, 12));
+        // A screen left of the main one, with the taskbar on its right edge.
+        let mon = RECT { left: -1920, right: 0, ..MON };
+        let tb = RECT { left: -48, right: 0, ..left };
+        assert_eq!(place(at(tb, 500), tb, mon, 12, (360, 200)), ((-420, 437), (1, 0)));
     }
 }

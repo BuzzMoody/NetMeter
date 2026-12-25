@@ -65,7 +65,7 @@ impl Settings {
                 ("interface", "auto") => s.iface = None,
                 ("interface", v) => s.iface = v.parse().ok(),
                 ("range", v) => s.range = v.parse().unwrap_or(0).min(4),
-                ("offset", v) => s.offset = v.parse().unwrap_or(0.0f32).clamp(0.0, 2000.0),
+                ("offset", v) => s.offset = v.parse().unwrap_or(0.0f32).clamp(0.0, 10_000.0),
                 ("blur", v) => s.blur = v != "off",
                 ("fps", "display") => s.fps = 0,
                 ("fps", v) => s.fps = v.parse().ok().filter(|f| FPS.contains(f)).unwrap_or(s.fps),

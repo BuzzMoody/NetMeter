@@ -2,8 +2,10 @@
 //! and the user's accent colour. Palette values follow WinUI 3 / Fluent tokens.
 
 use windows::core::w;
+use windows::Win32::Foundation::BOOL;
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::System::Registry::*;
+use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Color {
@@ -67,6 +69,8 @@ pub struct Theme {
     pub shadow: f32,
     /// Settings › Personalisation › Colours › "Transparency effects".
     pub transparency: bool,
+    /// Settings › Accessibility › Visual effects › "Animation effects".
+    pub motion: bool,
 }
 
 const PERSONALIZE: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
@@ -75,6 +79,8 @@ pub fn load() -> Theme {
     let light = read_dword(PERSONALIZE, w!("SystemUsesLightTheme")).map(|v| v != 0).unwrap_or(false);
     let dark = !light;
     let transparency = read_dword(PERSONALIZE, w!("EnableTransparency")).map(|v| v != 0).unwrap_or(true);
+
+    let motion = animations();
 
     // AccentPalette: 8 × RGBA — Light3, Light2, Light1, Base, Dark1, Dark2, Dark3, (unused).
     let palette = read_binary(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"), w!("AccentPalette"));
@@ -107,6 +113,7 @@ pub fn load() -> Theme {
             grid: Color::rgba(1.0, 1.0, 1.0, 0.07),
             shadow: 0.30,
             transparency,
+            motion,
         }
     } else {
         Theme {
@@ -127,8 +134,17 @@ pub fn load() -> Theme {
             grid: Color::rgba(0.0, 0.0, 0.0, 0.07),
             shadow: 0.16,
             transparency,
+            motion,
         }
     }
+}
+
+fn animations() -> bool {
+    let mut on = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    on.as_bool()
 }
 
 fn read_dword(key: windows::core::PCWSTR, name: windows::core::PCWSTR) -> Option<u32> {

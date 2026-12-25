@@ -56,7 +56,7 @@ const Y_SEP: f32 = 324.0;
 const Y_THEAD: f32 = 336.0;
 const Y_ROWS: f32 = 354.0;
 const ROW_H: f32 = 24.0;
-const N_ROWS: usize = 5; // + the peak row
+pub const N_ROWS: usize = 6; // + the peak row
 const H: f32 = Y_ROWS + ROW_H * (N_ROWS as f32 + 1.0) + 12.0;
 const COL_W: f32 = 104.0;
 const DN_X: f32 = P + CW - COL_W * 2.0;
@@ -150,7 +150,10 @@ pub struct Flyout {
     surf: Option<Surface>,
     scale: f32,
     pos: (i32, i32),
-    upward: bool,
+    /// Direction of the taskbar, which it slides out from.
+    toward: (i32, i32),
+    /// Whether Windows' animations are on.
+    motion: bool,
     // open/close
     vis: f32,
     from: f32,
@@ -274,7 +277,8 @@ impl Flyout {
             surf: None,
             scale: 1.0,
             pos: (0, 0),
-            upward: true,
+            toward: (0, 1),
+            motion: true,
             vis: 0.0,
             from: 0.0,
             to: 0.0,
@@ -348,7 +352,7 @@ impl Flyout {
         if !self.visible() {
             return 0.0;
         }
-        let chart = self.range == 0 || self.chart_moving || self.chart_stale;
+        let chart = (self.range == 0 && self.motion) || self.chart_moving || self.chart_stale;
         [
             (self.dirty || self.moved || self.fast, FPS_UI),
             (chart, self.chart_fps),
@@ -384,8 +388,8 @@ impl Flyout {
         }
         let s = scale;
         let (pw, ph) = ((W * s) as i32, (H * s) as i32);
-        let ((px, py), upward) = popup::place(anchor, tb, mon, (popup::GAP * s) as i32, (pw, ph));
-        self.upward = upward;
+        let ((px, py), toward) = popup::place(anchor, tb, mon, (popup::GAP * s) as i32, (pw, ph));
+        self.toward = toward;
         self.pos = (px - (m * s) as i32, py - (m * s) as i32);
 
         let now = Instant::now();
@@ -478,8 +482,7 @@ impl Flyout {
 
     fn window_pos(&self) -> POINT {
         let slide = ((1.0 - self.vis) * 10.0 * self.scale).round() as i32;
-        let dy = if self.upward { slide } else { -slide };
-        POINT { x: self.pos.0, y: self.pos.1 + dy }
+        POINT { x: self.pos.0 + self.toward.0 * slide, y: self.pos.1 + self.toward.1 * slide }
     }
 
     fn all_rows(&self) -> (i32, i32) {
@@ -642,7 +645,11 @@ impl Flyout {
             return;
         }
         let now = Instant::now();
-        let p = ((now - self.start).as_secs_f32() / self.dur).clamp(0.0, 1.0);
+        let (mut dt, mut p) = (dt, ((now - self.start).as_secs_f32() / self.dur).clamp(0.0, 1.0));
+        self.motion = th.motion;
+        if !self.motion {
+            (dt, p) = (f32::MAX, 1.0);
+        }
         let e = if self.to > self.from { ease_out_cubic(p) } else { ease_in_quad(p) };
         self.vis = lerp(self.from, self.to, e);
 
@@ -672,8 +679,8 @@ impl Flyout {
         // The chart: always on the move (1 min), or gliding when there is new data.
         let v = &d.views[self.range];
         if self.range == 0 {
-            self.curve.scroll(v, d.phase);
-            chart = true;
+            self.curve.scroll(v, if self.motion { d.phase } else { 1.0 });
+            chart |= self.motion;
         } else {
             let step = self.curve.follow(v, dt);
             chart |= step != Step::Still;
@@ -718,7 +725,7 @@ impl Flyout {
 
         // Table tooltip: appears after a short hover; moves instantly between cells.
         let cell = match hot {
-            Hit::Cell(r, c) => Some((r, c)),
+            Hit::Cell(r, c) if d.rows[r].secs > 0.0 => Some((r, c)),
             _ => None,
         };
         if cell != self.tip_cell {
@@ -743,7 +750,7 @@ impl Flyout {
         }
         // (Its step and "arrived" are relative: the axis can span anything from KB to GB.)
         self.chart_moving = approach_eps(&mut self.ymax, self.ymax_t, dt, 0.12, self.ymax_t * 0.002);
-        self.chart_moving |= self.curve.gliding() || (now - self.grow_start).as_secs_f32() < 0.5;
+        self.chart_moving |= self.curve.gliding() || (self.motion && (now - self.grow_start).as_secs_f32() < 0.5);
         chart |= self.chart_moving;
         all |= ui_moving;
         self.ui_moving = ui_moving;
@@ -899,7 +906,9 @@ impl Flyout {
                 }
             };
             for (i, r) in d.rows.iter().enumerate() {
-                row(i, r.label, &fmt::size(r.dn), &fmt::size(r.up));
+                // Nothing measured isn't the same as nothing used.
+                let size = |bytes| if r.secs > 0.0 { fmt::size(bytes) } else { "–".into() };
+                row(i, r.label, &size(r.dn), &size(r.up));
             }
             let (pd, pu) = d.peaks[self.range];
             row(N_ROWS, PEAK_LABEL[self.range], &fmt::rate_str(pd as f64, d.units), &fmt::rate_str(pu as f64, d.units));
@@ -942,7 +951,7 @@ impl Flyout {
             }
         }
 
-        let grow = ease_out_cubic(Instant::now().duration_since(self.grow_start).as_secs_f32() / 0.5);
+        let grow = if self.motion { ease_out_cubic(self.grow_start.elapsed().as_secs_f32() / 0.5) } else { 1.0 };
         let ymax = self.ymax.max(1.0);
         let yv = |x: f32, val: f32| {
             // Points on show stay inside the chart; one still arriving steers the curve's
@@ -1194,7 +1203,7 @@ mod tests {
     #[test]
     fn strips_match_a_full_redraw() {
         let g = Gfx::new().unwrap();
-        let th = crate::theme::load();
+        let th = Theme { motion: true, ..crate::theme::load() };
         let rows = [Row { label: "Today", dn: 9_000_000_000, up: 440_000_000, secs: 9000.0 }; N_ROWS];
         let peaks = [(4e6, 1e6); N_RANGES];
         let (va, vb) = (views(0), views(3));
@@ -1234,7 +1243,7 @@ mod tests {
     #[test]
     fn glides_start_and_end_without_a_jump() {
         let g = Gfx::new().unwrap();
-        let th = crate::theme::load();
+        let th = Theme { motion: true, ..crate::theme::load() };
         let (rows, peaks, v) = ([Row::default(); N_ROWS], [(0.0, 0.0); N_RANGES], views(0));
         let d = data(&rows, &peaks, &v, 5.5e3, 0.5);
         let mut f = panel(&g, 1.5, true);
@@ -1271,7 +1280,7 @@ mod tests {
     #[test]
     fn a_still_panel_draws_nothing() {
         let g = Gfx::new().unwrap();
-        let th = crate::theme::load();
+        let th = Theme { motion: true, ..crate::theme::load() };
         let (rows, peaks, v) = ([Row::default(); N_ROWS], [(0.0, 0.0); N_RANGES], views(0));
         let d = data(&rows, &peaks, &v, 5.5e3, 0.5);
         let mut f = panel(&g, 1.0, true);
@@ -1311,12 +1320,39 @@ mod tests {
         assert_eq!(f.fps(), FPS_UI);
     }
 
+    /// With Windows' animations off, everything is where it belongs in the first frame, and
+    /// even the 1-minute chart rests until the next second.
+    #[test]
+    fn nothing_moves_with_animations_off() {
+        let g = Gfx::new().unwrap();
+        let th = Theme { motion: false, ..crate::theme::load() };
+        let (rows, peaks, v) = ([Row { label: "Today", dn: 9_000_000_000, up: 440_000_000, secs: 9000.0 }; N_ROWS], [(4e6, 1e6); N_RANGES], views(0));
+        let mut f = panel(&g, 1.0, true);
+        (f.vis, f.from, f.start, f.dur) = (0.0, 0.0, Instant::now(), 0.24);
+        f.set_range(3);
+        for range in [3, 0] {
+            f.set_range(range);
+            f.frame(0.01, &g, &th, &data(&rows, &peaks, &v, 5.5e3, 0.5));
+            assert!(f.vis == 1.0 && f.pill == range as f32);
+            std::thread::sleep(Duration::from_millis(40)); // the chart's last frame falls due
+            f.frame(0.01, &g, &th, &data(&rows, &peaks, &v, 5.5e3, 0.5));
+            let still = f.surf.as_ref().unwrap().pixels();
+            assert_eq!(f.fps(), 0.0);
+            f.invalidate();
+            f.frame(0.01, &g, &th, &data(&rows, &peaks, &v, 5.5e3, 0.9));
+            assert!(f.surf.as_ref().unwrap().pixels() == still);
+        }
+        f.close();
+        f.frame(0.01, &g, &th, &data(&rows, &peaks, &v, 5.5e3, 0.5));
+        assert!(!f.visible());
+    }
+
     /// Not a check: prints what frames cost. `cargo test --release cost -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn frame_cost() {
         let g = Gfx::new().unwrap();
-        let th = crate::theme::load();
+        let th = Theme { motion: true, ..crate::theme::load() };
         let (rows, peaks, v) = ([Row { label: "Today", dn: 9_000_000_000, up: 440_000_000, secs: 9000.0 }; N_ROWS], [(4e6, 1e6); N_RANGES], views(0));
         let d = data(&rows, &peaks, &v, 5.5e3, 0.5);
         let mut f = panel(&g, 1.5, true);
