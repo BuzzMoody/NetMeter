@@ -6,11 +6,12 @@
 //! clicks on greyed items, and an owner-drawn row would lose the native look, so a
 //! message filter picks up the click while the menu is open.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use windows::core::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
+use windows::Win32::Graphics::Gdi::{DeleteObject, GetMonitorInfoW, MonitorFromRect, HBITMAP, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -18,7 +19,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::fmt::Units;
-use crate::gfx::{Gfx, Surface};
+use crate::gfx::{font, Align, Gfx, Surface, REGULAR};
 use crate::net;
 use crate::settings::{self, Settings, FPS};
 use crate::theme::{Color, Theme};
@@ -56,6 +57,85 @@ thread_local! {
     static ROOT: Cell<HMENU> = Cell::default();
     /// The version row was chosen.
     static ABOUT: Cell<bool> = const { Cell::new(false) };
+    /// Why "Blurred background" is greyed, while the menu is open and it is.
+    static HINT: RefCell<Option<Hint>> = const { RefCell::new(None) };
+}
+
+const HINT_TEXT: &str = "Transparency effects are turned off in Windows settings";
+
+/// A tooltip for a greyed row. Menus have none of their own.
+pub struct Hint {
+    hwnd: HWND,
+    surf: Surface,
+    scale: f32,
+    /// When its row was reached.
+    since: Option<Instant>,
+    shown: bool,
+}
+
+impl Hint {
+    pub fn new(g: &Gfx, th: &Theme, owner: HWND) -> Option<Hint> {
+        let scale = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
+        let f = font(12.0, REGULAR);
+        let (w, h) = (g.measure(HINT_TEXT, f) + 18.0, 30.0);
+        let surf = Surface::new(g, (w * scale).ceil() as i32, (h * scale).ceil() as i32, scale).ok()?;
+        surf.draw(g, |c| {
+            let line = 1.0 / scale;
+            c.fill_rr(0.0, 0.0, w, h, 4.0, th.panel);
+            c.stroke_rr(line / 2.0, line / 2.0, w - line, h - line, 4.0, th.border, line);
+            c.text(HINT_TEXT, f, 0.0, 0.0, w, h, Align::Center, th.text);
+        });
+        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        let hwnd = unsafe { CreateWindowExW(ex, w!("Static"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.ok()?;
+        Some(Hint { hwnd, surf, scale, since: None, shown: false })
+    }
+
+    /// Shows it beside its row once that has been selected for a moment.
+    unsafe fn tick(&mut self, root: HMENU) {
+        let on = GetMenuState(root, ID_BLUR as u32, MF_BYCOMMAND) & MF_HILITE.0 != 0;
+        self.since = on.then(|| self.since.unwrap_or_else(Instant::now));
+        let show = self.since.is_some_and(|t| t.elapsed() >= Duration::from_millis(400));
+        if show == self.shown {
+            return;
+        }
+        self.shown = show;
+        if !show {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            return;
+        }
+        let row = (0..GetMenuItemCount(root)).find(|&i| GetMenuItemID(root, i) == ID_BLUR as u32).unwrap_or(0);
+        let mut r = RECT::default();
+        let _ = GetMenuItemRect(None, root, row as u32, &mut r);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let pos = beside(r, mi.rcMonitor, (12.0 * self.scale) as i32, (self.surf.w, self.surf.h));
+        self.surf.present(self.hwnd, Some(pos), 255);
+        let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
+impl Drop for Hint {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+/// Right of the menu, or left of it where the screen ends.
+fn beside(row: RECT, mon: RECT, gap: i32, (w, h): (i32, i32)) -> POINT {
+    let right = row.right + gap;
+    let x = if right + w <= mon.right { right } else { row.left - gap - w };
+    POINT { x, y: (row.top + row.bottom - h) / 2 }
+}
+
+/// Call this often while the menu is open.
+pub fn tick() {
+    HINT.with(|h| {
+        if let Some(hint) = h.borrow_mut().as_mut() {
+            unsafe { hint.tick(ROOT.get()) };
+        }
+    });
 }
 
 pub fn set_menu_theme(dark: bool) {
@@ -120,9 +200,10 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 /// Shows the menu at (x, y) screen px. `above`: grow upwards from the point.
 /// `transparency`: Windows transparency effects are on (otherwise the blur item is greyed).
 /// `hz`: the display's refresh rate. `icon`: from `github_icon`; deleted here.
+/// `hint`: says why the blur item is greyed.
 /// `update`: the version that is ready to restart into; the outer `None` hides updates.
 #[allow(clippy::too_many_arguments)]
-pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32, icon: Option<HBITMAP>, update: Option<Option<&str>>) -> Option<Cmd> {
+pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Settings, dark: bool, transparency: bool, hz: u32, icon: Option<HBITMAP>, hint: Option<Hint>, update: Option<Option<&str>>) -> Option<Cmd> {
     set_menu_theme(dark);
     let ifaces = net::selectable();
     unsafe {
@@ -179,12 +260,14 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
         flags |= if above { TPM_BOTTOMALIGN } else { TPM_TOPALIGN };
         flags |= if right { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
         ROOT.set(root);
+        HINT.set(hint.filter(|_| !transparency));
         ABOUT.set(false);
         let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId());
         let id = TrackPopupMenuEx(root, flags.0, x, y, owner, None).0 as usize;
         if let Ok(hook) = hook {
             let _ = UnhookWindowsHookEx(hook);
         }
+        HINT.set(None);
         let _ = PostMessageW(owner, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(root); // destroys submenus too
         if let Some(icon) = icon {
@@ -209,5 +292,18 @@ pub fn show(owner: HWND, x: i32, y: i32, above: bool, right: bool, cfg: &Setting
             i if i >= ID_IFACE0 && i < ID_IFACE0 + ifaces.len() => Some(Cmd::Iface(Some(ifaces[i - ID_IFACE0].luid))),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_stays_on_screen() {
+        let mon = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let row = |left| RECT { left, top: 500, right: left + 200, bottom: 530 };
+        assert_eq!(beside(row(300), mon, 12, (240, 30)), POINT { x: 512, y: 500 });
+        assert_eq!(beside(row(1700), mon, 12, (240, 30)), POINT { x: 1448, y: 500 });
     }
 }

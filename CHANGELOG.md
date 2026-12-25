@@ -5,6 +5,13 @@
 
 ## Next
 
+- **See last month's total.** The panel now shows how much you used last month, below this month.
+- **Left and right taskbars.** NetMeter now fits a taskbar on any edge of the screen, and Windows' small taskbar size too.
+- **Put the meter where you like.** Hold Ctrl+Shift and drag it along the taskbar. Double-click it with both keys held to put it back.
+- **Animations off means off.** If you've turned off "Animation effects" in Windows, NetMeter now keeps still as well.
+- **See why blur is greyed out.** If "Transparency effects" are off in Windows, pointing at "Blurred background" in the menu now tells you so.
+- **Lighter while you play.** Behind a full-screen game or on the lock screen, the meter stops animating. Your usage is still counted.
+
 ## 1.1.3
 
 - **Messages that match.** Uninstalling and checking for updates now show a small blurred card above the meter, like the rest of NetMeter. If something goes wrong, you can try again right there.

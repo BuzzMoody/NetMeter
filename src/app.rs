@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::clock;
 use crate::disk;
-use crate::flyout::{self, FlyAction, FlyData, Flyout, Row, SelStats, N_RANGES};
+use crate::flyout::{self, FlyAction, FlyData, Flyout, Row, SelStats, N_RANGES, N_ROWS};
 use crate::gfx::Gfx;
 use crate::history::{History, Totals, View};
 use crate::installed;
@@ -50,6 +50,9 @@ pub enum Ev {
     MeterLeave,
     MeterDown,
     MeterUp,
+    /// Pressed with Ctrl+Shift: about to be moved.
+    MeterGrab,
+    MeterDrop,
     MeterContext,
     FlyMove(i32, i32),
     FlyLeave,
@@ -103,7 +106,7 @@ fn now_minute() -> (u32, u32) {
 /// Everything the flyout shows that comes from history, refreshed once a second.
 #[derive(Default)]
 struct Stats {
-    rows: [Row; 5],
+    rows: [Row; N_ROWS],
     peaks: [(f32, f32); N_RANGES],
     views: [View; N_RANGES],
     month_label: String,
@@ -152,7 +155,7 @@ struct App {
     last_save: Instant,
     fly_deact: Option<Instant>,
     hook: HWINEVENTHOOK,
-    hook_pid: u32,
+    hook_thread: u32,
     layout_dirty: bool,
     /// `None` when this exe isn't the installed one.
     updater: Option<Updater>,
@@ -344,7 +347,7 @@ pub fn run() {
             last_save: Instant::now(),
             fly_deact: None,
             hook: HWINEVENTHOOK::default(),
-            hook_pid: 0,
+            hook_thread: 0,
             layout_dirty: false,
             updater: installed::at_home().then(Updater::new),
             restart: None,
@@ -452,12 +455,12 @@ fn message_loop() {
 /// and drawing meanwhile.
 fn run_menu(m: MenuReq) {
     const TIMER: usize = 1;
-    let state = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display, menu::github_icon(&app.g, &app.th, m.owner), app.updater.as_ref().map(|u| u.ready.clone()))));
-    let Some((cfg, th, refresh, icon, update)) = state else { return };
+    let state = APP.with(|a| a.borrow().as_ref().map(|app| (app.cfg.clone(), app.th, app.pace.display, menu::github_icon(&app.g, &app.th, m.owner), menu::Hint::new(&app.g, &app.th, m.owner), app.updater.as_ref().map(|u| u.ready.clone()))));
+    let Some((cfg, th, refresh, icon, hint, update)) = state else { return };
     let hz = (1.0 / refresh.as_secs_f64()).round() as u32;
     let cmd = unsafe {
         SetTimer(m.owner, TIMER, 15, Some(menu_tick));
-        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz, icon, update.as_ref().map(|v| v.as_deref()));
+        let cmd = menu::show(m.owner, m.x, m.y, m.above, m.right, &cfg, th.dark, th.transparency, hz, icon, hint, update.as_ref().map(|v| v.as_deref()));
         let _ = KillTimer(m.owner, TIMER);
         cmd
     };
@@ -474,6 +477,7 @@ unsafe extern "system" fn menu_tick(_hwnd: HWND, _msg: u32, _id: usize, _t: u32)
             }
         }
     });
+    menu::tick();
 }
 
 impl App {
@@ -532,6 +536,11 @@ impl App {
         if let Some(m) = &mut self.meter {
             m.set_rates(s.dn_rate, s.up_rate);
             m.layout(&self.g, self.cfg.units, self.cfg.offset); // cheap; catches tray/taskbar changes the hook missed
+            if !self.fly.visible() && !m.in_view() {
+                // Up to date for when it's seen again, but with no frames in between.
+                m.settle();
+                m.render(&self.g, &self.th);
+            }
         }
         if self.fly.visible() {
             self.refresh_stats();
@@ -572,6 +581,7 @@ impl App {
             row("Last 24 hours", day),
             row("Last 7 days", week),
             row("This month", month),
+            row("Last month", h.days(clock::last_month(now as u64))),
         ];
         let minute = h.secs.iter().fold((0f32, 0f32), |(a, b), &(d, u)| (a.max(d), b.max(u)));
         let hour = h.totals(now_min.saturating_sub(59), end);
@@ -627,12 +637,12 @@ impl App {
 
     fn install_hook(&mut self, taskbar: HWND) {
         unsafe {
-            if let Some((_, tray)) = meter::find_taskbar() {
-                TRAY_HWND.store(tray.0 as isize, Ordering::Relaxed);
-            }
+            let tray = meter::find_taskbar().map(|t| t.1).unwrap_or_default();
+            TRAY_HWND.store(tray.0 as isize, Ordering::Relaxed);
+            // Only the thread that owns it: the rest of Explorer moves a lot of windows.
             let mut pid = 0u32;
-            GetWindowThreadProcessId(taskbar, Some(&mut pid));
-            if pid == self.hook_pid && !self.hook.is_invalid() {
+            let thread = GetWindowThreadProcessId(if tray.is_invalid() { taskbar } else { tray }, Some(&mut pid));
+            if thread == self.hook_thread && !self.hook.is_invalid() {
                 return;
             }
             if !self.hook.is_invalid() {
@@ -644,10 +654,10 @@ impl App {
                 None,
                 Some(win_event),
                 pid,
-                0,
+                thread,
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
-            self.hook_pid = pid;
+            self.hook_thread = thread;
         }
     }
 
@@ -663,7 +673,8 @@ impl App {
         let fly_open = self.fly.is_open();
         if let Some(m) = &mut self.meter {
             m.active_t = if fly_open { 1.0 } else { 0.0 };
-            m.frame(dt);
+            // Straight to the end when Windows' animations are off.
+            m.frame(if self.th.motion { dt } else { f32::MAX });
             m.render(&self.g, &self.th);
         }
         if self.fly.visible() {
@@ -772,10 +783,29 @@ impl App {
             Ev::MeterMove => {
                 if let Some(m) = &mut self.meter {
                     m.hover_t = 1.0;
+                    if let Some(offset) = m.drag() {
+                        self.cfg.offset = offset;
+                    }
+                }
+            }
+            Ev::MeterGrab => {
+                self.fly.close();
+                let Some(m) = &mut self.meter else { return };
+                if !m.grab() {
+                    // Double-clicked: back to its usual place.
+                    self.cfg.offset = 0.0;
+                    self.cfg.save();
+                    m.go_home();
+                    self.layout_dirty = true;
+                }
+            }
+            Ev::MeterDrop => {
+                if self.meter.as_mut().is_some_and(|m| m.release()) {
+                    self.cfg.save();
                 }
             }
             Ev::MeterLeave => {
-                if let Some(m) = &mut self.meter {
+                if let Some(m) = self.meter.as_mut().filter(|m| !m.held()) {
                     m.hover_t = 0.0;
                     m.press_t = 0.0;
                 }

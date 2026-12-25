@@ -188,7 +188,8 @@ struct Card<'a> {
     surf: Option<Surface>,
     scale: f32,
     pos: (i32, i32),
-    upward: bool,
+    /// Direction of the taskbar, which it slides out from.
+    toward: (i32, i32),
     /// Opening, or closing once there is an answer.
     vis: f32,
     closing: bool,
@@ -244,7 +245,7 @@ impl<'a> Card<'a> {
                 surf: None,
                 scale: 1.0,
                 pos: (0, 0),
-                upward: true,
+                toward: (0, 1),
                 vis: 0.0,
                 closing: false,
                 start: Instant::now(),
@@ -271,7 +272,7 @@ impl<'a> Card<'a> {
         self.scale = dpi(taskbar).or(dpi(self.hwnd)).unwrap_or(96) as f32 / 96.0;
         let px = |dip: f32| (dip * self.scale).round() as i32;
         let (w, h) = (px(W), px(self.h));
-        (self.pos, self.upward) = popup::place(anchor, tb, mon, px(popup::GAP), (w, h));
+        (self.pos, self.toward) = popup::place(anchor, tb, mon, px(popup::GAP), (w, h));
         self.surf = Surface::new(self.g, w, h, self.scale).ok();
         // Look at what the acrylic is about to blur, while we are still hidden.
         if self.blur && self.tint.is_none() {
@@ -291,7 +292,10 @@ impl<'a> Card<'a> {
         if !self.closing && EVENTS.with(|e| e.answer.get().is_some()) {
             (self.closing, self.start) = (true, Instant::now());
         }
-        let p = (self.start.elapsed().as_secs_f32() / if self.closing { 0.14 } else { 0.24 }).min(1.0);
+        let (mut dt, mut p) = (dt, (self.start.elapsed().as_secs_f32() / if self.closing { 0.14 } else { 0.24 }).min(1.0));
+        if !self.th.motion {
+            (dt, p) = (f32::MAX, 1.0);
+        }
         self.vis = if self.closing { 1.0 - ease_in_quad(p) } else { ease_out_cubic(p) };
 
         let (stale, hover) = EVENTS.with(|e| (e.stale.take(), e.hover.get()));
@@ -311,8 +315,7 @@ impl<'a> Card<'a> {
         }
 
         let slide = (lerp(10.0, 0.0, self.vis) * self.scale).round() as i32;
-        let y = self.pos.1 + if self.upward { slide } else { -slide };
-        let now = (self.pos.0, y, (self.vis * 255.0).round() as u8);
+        let now = (self.pos.0 + self.toward.0 * slide, self.pos.1 + self.toward.1 * slide, (self.vis * 255.0).round() as u8);
         if self.shown != Some(now) {
             let _ = SetWindowPos(self.hwnd, None, now.0, now.1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), now.2, LWA_ALPHA);

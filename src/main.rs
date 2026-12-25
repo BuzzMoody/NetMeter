@@ -7,7 +7,7 @@
 //!   flyout   — the click-to-open panel with live chart and totals
 //!   popup    — where the panel and the dialogs open, and the blur behind them
 //!   net      — samples interface counters via GetIfTable2
-//!   history  — 1-second / 1-minute / 15-minute ring buffers, persisted to disk
+//!   history  — 1-second / 1-minute / 15-minute / 1-day ring buffers, persisted to disk
 //!   disk     — saves files safely, in the background
 //!   clock    — local calendar boundaries and locale date/time formatting
 //!   gfx      — Direct2D/DirectWrite helpers drawing into layered-window bitmaps
@@ -40,6 +40,7 @@ mod settings;
 mod shortcut;
 mod system32;
 mod theme;
+mod tray;
 mod update;
 
 fn main() {

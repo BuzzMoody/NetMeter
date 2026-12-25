@@ -21,8 +21,12 @@ Click the meter to open the panel.
 
 - **Live speeds** for download and upload.
 - **A chart** of the last minute, hour, 24 hours, 7 days or this month.
-- **Usage totals** for this session, today, the last 24 hours, the last 7 days and this month.
+- **Usage totals** for this session, today, the last 24 hours, the last 7 days, this month
+  and last month.
 - **Your theme.** It follows Windows' light or dark mode and your accent colour.
+- **Your taskbar.** It fits the bottom, top, left or right of the screen, in the default or small
+  size.
+- **Your animations.** If Windows' "Animation effects" are off, NetMeter keeps still too.
 
 <br clear="right">
 
@@ -55,6 +59,9 @@ Right-click the meter, or choose `⋯` in the panel, to:
 - check for updates, or turn automatic updates off
 - make the chart smoother, or lighter on your processor
 - turn the blurred background on or off
+
+To move the meter, hold **Ctrl+Shift** and drag it along the taskbar. Double-click it with both
+keys held to put it back.
 
 <br clear="right">
 
