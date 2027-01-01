@@ -73,6 +73,12 @@ keys held to put it back.
    to the Start menu. You can delete the download afterwards.
 3. To have it there every time you sign in, right-click the meter and tick **Start with Windows**.
 
+Prefer winget? Open Terminal and run this instead of steps 1 and 2:
+
+```
+winget install BuzzMoody.NetMeter
+```
+
 > [!NOTE]
 > Windows may warn you the first time, because the program isn't code-signed.
 > Choose **More info**, then **Run anyway**.
