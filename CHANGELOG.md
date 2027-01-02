@@ -5,6 +5,8 @@
 
 ## Next
 
+- **Cleaner uninstall.** NetMeter no longer uses a hidden command prompt to remove itself. Some antivirus apps seemed to mistake that for a virus.
+
 ## 1.2.0
 
 - **See last month's total.** The panel now shows how much you used last month, below this month.
