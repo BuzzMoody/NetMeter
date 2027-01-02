@@ -14,7 +14,7 @@ use std::process::Command;
 
 use windows::core::*;
 use windows::Win32::System::Registry::*;
-use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 
 use crate::dialog::{self, Button, Glyph};
 use crate::disk;
@@ -23,6 +23,8 @@ use crate::shortcut;
 use crate::update::number;
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetMeter");
+/// What the exe is called once it's uninstalled.
+const UNINSTALLED: &str = "NetMeter-uninstalled.tmp";
 /// The project page.
 pub const REPO: &str = "https://github.com/BuzzMoody/NetMeter";
 
@@ -189,29 +191,25 @@ pub fn uninstall(quiet: bool, close: impl Fn() -> bool) {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, KEY);
     }
     if let Ok(exe) = std::env::current_exe() {
-        delete_after_exit(&exe);
+        let _ = remove(&exe);
     }
 }
 
-/// A running exe can't delete itself, so a hidden command prompt retries until it can.
-/// It also removes the exe's folder if that is NetMeter's own and now empty.
-fn delete_after_exit(exe: &Path) {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let Some(system) = windows_folder(GetSystemDirectoryW) else { return };
-    let dir = exe.parent().filter(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("NetMeter")));
-    // Everything after the first `if` depends on it, so the loop does nothing once the exe is gone.
-    let script = format!(
-        "for /l %i in (1,1,20) do @if exist \"%NETMETER_EXE%\" del /f /q \"%NETMETER_EXE%\"{} & if exist \"%NETMETER_EXE%\" ping -n 2 127.0.0.1 >nul",
-        if dir.is_some() { " & rmdir \"%NETMETER_DIR%\"" } else { "" }
-    );
-    // The paths go through variables so that no character in them is read as a command.
-    let _ = Command::new(system.join("cmd.exe"))
-        .raw_arg(format!("/d /s /c \"{script}\""))
-        .env("NETMETER_EXE", exe)
-        .env("NETMETER_DIR", dir.unwrap_or(exe))
-        .current_dir(&system) // where cmd looks for ping first
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+/// A running exe can't be deleted, but it can be moved: it goes to the temporary files, where
+/// Windows' clean-up finds it. Its folder is deleted if that is NetMeter's own and now empty.
+fn remove(exe: &Path) -> io::Result<()> {
+    // Always the same name, so that uninstalling again doesn't leave a second one.
+    let gone = std::env::temp_dir().join(UNINSTALLED);
+    let _ = std::env::set_current_dir(std::env::temp_dir()); // a folder in use can't be deleted
+    // Fails if that is on another drive. Then the exe stays, and can be deleted by hand.
+    fs::rename(exe, gone)?;
+    match exe.parent() {
+        Some(dir) if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("NetMeter")) => {
+            let _ = fs::remove_dir(dir);
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -221,28 +219,30 @@ mod tests {
     #[test]
     fn finds_windows_programs_by_full_path() {
         let explorer = windows_folder(GetSystemWindowsDirectoryW).unwrap().join("explorer.exe");
-        let system = windows_folder(GetSystemDirectoryW).unwrap();
-        for program in [explorer, system.join("cmd.exe"), system.join("ping.exe")] {
-            assert!(program.is_absolute() && program.is_file(), "{}", program.display());
-        }
+        assert!(explorer.is_absolute() && explorer.is_file(), "{}", explorer.display());
     }
 
     #[test]
-    fn deletes_the_exe_and_its_empty_folder() {
+    fn removes_the_exe_and_its_empty_folder() {
         let base = std::env::temp_dir().join(format!("netmeter & 100% {}", std::process::id()));
         let dir = base.join("NetMeter");
         fs::create_dir_all(&dir).unwrap();
+        // A copy of something that is running, which Windows refuses to delete.
         let exe = dir.join("NetMeter.exe");
-        fs::write(&exe, "x").unwrap();
-        delete_after_exit(&exe);
-        for _ in 0..100 {
-            if !dir.exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
+        fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        let mut running = Command::new(&exe).args(["installed::tests::waits", "--exact", "--ignored"]).spawn().unwrap();
+        remove(&exe).unwrap();
         assert!(!dir.exists());
+        let _ = running.kill();
+        let _ = running.wait();
         fs::remove_dir(&base).unwrap();
+        fs::remove_file(std::env::temp_dir().join(UNINSTALLED)).unwrap();
+    }
+
+    #[test]
+    #[ignore = "only for the test above, which needs something that keeps running"]
+    fn waits() {
+        std::thread::sleep(std::time::Duration::from_secs(20));
     }
 
     #[test]
